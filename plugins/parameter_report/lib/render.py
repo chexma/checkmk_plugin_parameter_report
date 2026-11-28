@@ -65,28 +65,6 @@ def truncate(value: str, max_chars: int, language: str) -> str:
     return f"{value[:max_chars]} \u2026 {text(language, 'truncated')}"
 
 
-def format_value(value: object, _nested: bool = False) -> str:
-    """Human readable form of a parameter value (tuples as 'a / b')."""
-    if value is None:
-        return "–"
-    if isinstance(value, bool):
-        return "yes" if value else "no"
-    match value:
-        # Password fields after Checkmk's postprocessing: never print the secret
-        case ("cmk_postprocessed", "explicit_password", _):
-            return "***"
-        case ("cmk_postprocessed", "stored_password", (password_id, _)):
-            return f"Password store: {password_id}"
-    if isinstance(value, (tuple, list)):
-        if not value:
-            return "–"
-        text = " / ".join(format_value(v, True) for v in value)
-        return f"({text})" if _nested else text
-    if isinstance(value, Mapping):
-        return "{" + ", ".join(f"{k}: {format_value(v)}" for k, v in value.items()) + "}"
-    return str(value)
-
-
 def always_prefix(ps: ParamSet, language: str) -> str:
     """Start of the standard row when always active time periods are counted in."""
     if not ps.always:

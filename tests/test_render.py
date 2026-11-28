@@ -12,7 +12,7 @@ from cmk_addons.plugins.parameter_report.lib.model import (
     ServiceReport,
     TimePeriod,
 )
-from cmk_addons.plugins.parameter_report.lib.render import format_value, render_cover
+from cmk_addons.plugins.parameter_report.lib.render import render_cover
 from cmk_addons.plugins.parameter_report.lib.settings import Settings
 from pypdf import PdfReader
 
@@ -52,44 +52,6 @@ def _summary(**kwargs):
     )
     values.update(kwargs)
     return ReportSummary(**values)
-
-
-# --- value formatting -------------------------------------------------------
-
-
-def test_format_value_scalars():
-    assert format_value(None) == "–"
-    assert format_value(True) == "yes"
-    assert format_value(False) == "no"
-    assert format_value(20) == "20"
-    assert format_value("onmagic") == "onmagic"
-
-
-def test_format_value_sequences_and_dicts():
-    assert format_value((80.0, 90.0)) == "80.0 / 90.0"
-    assert format_value(("fixed", (5.0, 10.0))) == "fixed / (5.0 / 10.0)"
-    assert format_value([]) == "–"
-    assert format_value({"both": ("perc", (0.01, 0.1))}) == "{both: perc / (0.01 / 0.1)}"
-
-
-def test_format_value_unknown_object_uses_str():
-    class Odd:
-        def __str__(self):
-            return "odd-thing"
-
-    assert format_value(Odd()) == "odd-thing"
-
-
-def test_explicit_password_is_redacted():
-    value = {"auth": ("user", ("cmk_postprocessed", "explicit_password", ("uuid1", "s3cret")))}
-    text = format_value(value)
-    assert "s3cret" not in text
-    assert "***" in text
-
-
-def test_stored_password_shows_store_id_only():
-    text = format_value(("cmk_postprocessed", "stored_password", ("my_pw_id", "")))
-    assert text == "Password store: my_pw_id"
 
 
 # --- host pages ------------------------------------------------------------

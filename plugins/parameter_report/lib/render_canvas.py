@@ -23,13 +23,13 @@ from .render import (
     always_prefix,
     empty_services_text,
     footer_left,
-    format_value,
     header,
     info_rows,
     title,
     truncate,
 )
 from .settings import CELL_PAD, PAGE_NUMBER_SPACE, Settings
+from .values import format_value
 
 CELL_FONT, CELL_BOLD = "Courier", "Courier-Bold"
 LABEL_FONT, LABEL_BOLD = "Helvetica", "Helvetica-Bold"
