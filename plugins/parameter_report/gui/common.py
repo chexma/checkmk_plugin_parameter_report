@@ -159,6 +159,13 @@ def field_sections(
             # a field the file does not set shows the inherited (placeholder) value
             checked = value == "yes" if name in (values or {}) else bool(default)
             html.checkbox(name, deflt=checked)
+        elif field.kind == "multichoice":
+            if name in (values or {}):
+                ticked = {part.strip() for part in value.split(",")}
+            else:
+                ticked = set(default)
+            for choice in field.choices:
+                html.checkbox(f"{name}_{choice}", deflt=choice in ticked, label=choice.upper())
         elif field.kind == "choice":
             html.dropdown(name, [(c, c) for c in field.choices], deflt=value or str(default))
         elif field.kind == "textarea":

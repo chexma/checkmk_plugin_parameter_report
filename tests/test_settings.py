@@ -1,3 +1,5 @@
+import pickle
+import re
 from pathlib import Path
 
 import pytest
@@ -157,3 +159,47 @@ def test_language_and_date_format():
         build_settings({"language": "xx"})
     with pytest.raises(SettingsError, match="date_format: unknown value"):
         build_settings({"date_format": "%d.%m."})
+
+
+def test_formats_and_csv_dialect_defaults():
+    s = build_settings()
+    assert s.formats == ("pdf",)
+    assert s.csv_dialect == "excel"
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (["csv", "pdf"], ("csv", "pdf")),
+        (["pdf", "csv"], ("csv", "pdf")),
+        (["csv"], ("csv",)),
+        ("csv", ("csv",)),
+    ],
+)
+def test_formats_are_sorted(value, expected):
+    assert build_settings({"formats": value}).formats == expected
+
+
+@pytest.mark.parametrize(
+    "value, message",
+    [
+        ([], "formats: at least one of csv, pdf"),
+        (["pdf", "pdf"], "formats: 'pdf' given twice"),
+        (["xlsx"], "formats: unknown value 'xlsx', allowed: csv, pdf"),
+        ([1], "formats: list of texts expected"),
+    ],
+)
+def test_formats_validation(value, message):
+    with pytest.raises(SettingsError, match=re.escape(message)):
+        build_settings({"formats": value})
+
+
+def test_csv_dialect_choices():
+    assert build_settings({"csv_dialect": "plain"}).csv_dialect == "plain"
+    with pytest.raises(SettingsError, match="csv_dialect: unknown value 'tsv'"):
+        build_settings({"csv_dialect": "tsv"})
+
+
+def test_settings_with_formats_are_picklable():
+    s = build_settings({"formats": ["csv", "pdf"], "csv_dialect": "plain"})
+    assert pickle.loads(pickle.dumps(s)) == s

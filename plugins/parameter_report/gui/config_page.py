@@ -76,7 +76,7 @@ def _handle_action(action: str, base: Path) -> tuple[str, list[tuple[str, str]]]
         if request.has_var("_test_mail"):  # button inside the form: sends, does not save
             backend.send_test_mail(base, profile)
             return "test_mail", [("profile", profile or "")]
-        values = {f.name: request.get_str_input(f.name, "") or "" for f in backend.FORM_FIELDS}
+        values = backend.request_values(lambda name: request.get_str_input(name, "") or "")
         try:
             mtime = int(request.get_str_input("mtime", "0") or "0")
         except ValueError:

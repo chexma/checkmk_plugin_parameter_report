@@ -22,6 +22,8 @@ PAGE_SIZES = {
     "letter": (612.0, 792.0),
 }
 COLLECT_MODES = ("subprocess", "inline")
+FORMATS = ("csv", "pdf")  # files a run writes; stored in this order
+CSV_DIALECTS = ("excel", "plain")
 MM = 72 / 25.4
 # Right end of the footer, kept free for the report-wide page number (stamped when merging)
 PAGE_NUMBER_SPACE = 32 * MM
@@ -74,6 +76,8 @@ class Settings:
     host_tags: tuple[tuple[str, str], ...] = ()
     host_labels: tuple[tuple[str, str], ...] = ()
     changed_only: bool = False
+    formats: tuple[str, ...] = ("pdf",)  # subset of FORMATS, sorted
+    csv_dialect: str = "excel"  # excel: ; and BOM, plain: , for scripts
     language: str = "en"  # texts of the PDF and the mail
     date_format: str = "YYYY-MM-DD"  # a key of DATE_FORMATS
     collect_mode: str = "subprocess"
@@ -149,6 +153,20 @@ def _pairs(name: str, values: object) -> tuple[tuple[str, str], ...]:
     return tuple(pairs)
 
 
+def _formats(value: object) -> tuple[str, ...]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)) or not all(isinstance(v, str) for v in value):
+        raise SettingsError("formats: list of texts expected")
+    if not value:
+        raise SettingsError(f"formats: at least one of {', '.join(FORMATS)}")
+    for item in value:
+        _choice("formats", item, FORMATS)
+        if value.count(item) > 1:
+            raise SettingsError(f"formats: '{item}' given twice")
+    return tuple(sorted(value))
+
+
 def _convert(name: str, value: object) -> object:
     if name in _INTS:
         if not _is_int(value):
@@ -174,6 +192,8 @@ def _convert(name: str, value: object) -> object:
         return tuple(v.strip("/") for v in value) if name == "folders" else tuple(value)
     if name in _PAIRS:
         return _pairs(name, value)
+    if name == "formats":
+        return _formats(value)
     if name == "column_widths":
         if isinstance(value, str):
             try:
@@ -205,6 +225,7 @@ def validate(s: Settings) -> None:
     _choice("collect_mode", s.collect_mode, COLLECT_MODES)
     _choice("page_size", s.page_size, list(PAGE_SIZES))
     _choice("language", s.language, LANGUAGES)
+    _choice("csv_dialect", s.csv_dialect, CSV_DIALECTS)
     _choice("date_format", s.date_format, list(DATE_FORMATS))
     _range("workers", s.workers, 1, 64)
     _range("chunk_size", s.chunk_size, 1, 10000)

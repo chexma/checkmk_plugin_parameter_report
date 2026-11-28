@@ -13,7 +13,7 @@ import signal
 import subprocess
 import time
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dc_field
 from dataclasses import replace
@@ -26,7 +26,9 @@ from . import schedules
 from .i18n import DATE_FORMATS, LANGUAGES
 from .settings import (
     COLLECT_MODES,
+    CSV_DIALECTS,
     DEFAULT_CONFIG,
+    FORMATS,
     GLOBAL_KEYS,
     PAGE_SIZES,
     Settings,
@@ -42,7 +44,7 @@ class Field:
     name: str  # Settings field
     title: str
     group: str  # selection | content | run | layout | cover
-    kind: str  # text | textarea | list | pairs | int | float | bool | choice
+    kind: str  # text | textarea | list | pairs | int | float | bool | choice | multichoice
     help: str = ""
     choices: tuple[str, ...] = ()
 
@@ -71,6 +73,22 @@ FORM_FIELDS: tuple[Field, ...] = (
         "KEY:VALUE, separated by commas. Several: all must match.",
     ),
     Field("changed_only", "Only changed parameters", "content", "bool"),
+    Field(
+        "formats",
+        "Formats",
+        "content",
+        "multichoice",
+        "PDF report, CSV table of all parameter values, or both.",
+        FORMATS,
+    ),
+    Field(
+        "csv_dialect",
+        "CSV dialect",
+        "content",
+        "choice",
+        "excel: separated by ; with BOM, opens in Excel. plain: separated by , for scripts.",
+        CSV_DIALECTS,
+    ),
     Field(
         "language",
         "Language",
@@ -236,7 +254,10 @@ def save_config(
     kinds = {f.name: f.kind for f in FORM_FIELDS}
     for name in list(new):
         # Checkboxes and choices always submit a value; the inherited one is not stored
-        if kinds[name] in ("bool", "choice") and new[name] == getattr(inherited, name):
+        value = new[name]
+        if kinds[name] == "multichoice" and isinstance(value, list):
+            value = tuple(sorted(value))
+        if kinds[name] in ("bool", "choice", "multichoice") and value == getattr(inherited, name):
             del new[name]
     try:
         old_raw = config_file.load(path, extra=("description",)) if path.exists() else {}
@@ -319,6 +340,21 @@ def _split(text: str) -> list[str]:
     return [part.strip() for part in text.split(",") if part.strip()]
 
 
+def request_values(get: Callable[[str], str]) -> dict[str, str]:
+    """Form texts from a request; get(name) returns a submitted value or "".
+
+    A multichoice field is one checkbox per choice (NAME_CHOICE): joined with commas.
+    """
+    values = {}
+    for field in FORM_FIELDS:
+        if field.kind == "multichoice":
+            ticked = (c for c in field.choices if get(f"{field.name}_{c}").lower() in TRUE_VALUES)
+            values[field.name] = ",".join(ticked)
+        else:
+            values[field.name] = get(field.name)
+    return values
+
+
 def form_values_to_cli(values: Mapping[str, str]) -> dict[str, object]:
     """Form strings → values as build_settings expects them; empty = not set."""
     result: dict[str, object] = {}
@@ -327,6 +363,10 @@ def form_values_to_cli(values: Mapping[str, str]) -> dict[str, object]:
         if field.kind == "bool":
             # An unticked checkbox is not submitted at all: always explicit
             result[field.name] = raw.lower() in TRUE_VALUES
+            continue
+        if field.kind == "multichoice":
+            if field.name in values:  # checkboxes: nothing ticked is an explicit empty list
+                result[field.name] = _split(raw)
             continue
         if not raw:
             continue

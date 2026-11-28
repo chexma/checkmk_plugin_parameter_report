@@ -79,6 +79,49 @@ def test_form_values_to_cli():
     assert "folders" not in cli_values and cli_values["collect_mode"] == "inline"
 
 
+def test_formats_field_is_a_multichoice():
+    field = next(f for f in gui_backend.FORM_FIELDS if f.name == "formats")
+    assert (field.kind, field.group, field.choices) == ("multichoice", "content", ("csv", "pdf"))
+    dialect = next(f for f in gui_backend.FORM_FIELDS if f.name == "csv_dialect")
+    assert (dialect.kind, dialect.choices) == ("choice", ("excel", "plain"))
+
+
+def test_display_value_formats():
+    assert gui_backend.display_value(Settings(formats=("csv", "pdf")), "formats") == "csv, pdf"
+
+
+def test_request_values_joins_ticked_choices():
+    sent = {"formats_csv": "on", "formats_pdf": "", "hosts": "a, b"}
+    values = gui_backend.request_values(lambda name: sent.get(name, ""))
+    assert values["formats"] == "csv"
+    assert values["hosts"] == "a, b"
+    sent["formats_pdf"] = "on"
+    assert gui_backend.request_values(lambda name: sent.get(name, ""))["formats"] == "csv,pdf"
+
+
+def test_form_values_to_cli_formats():
+    assert gui_backend.form_values_to_cli({"formats": "csv,pdf"})["formats"] == ["csv", "pdf"]
+    # nothing ticked is an explicit empty list: build_settings rejects it
+    assert gui_backend.form_values_to_cli({"formats": ""})["formats"] == []
+    # not on the form at all (older form, tests): not set
+    assert "formats" not in gui_backend.form_values_to_cli({})
+
+
+def test_save_config_formats(root):
+    gui_backend.save_config(_form(formats="csv", csv_dialect="plain"), root, "cmkadmin", 0)
+    saved = config_file.load(_cfg(root))
+    assert saved["formats"] == ["csv"] and saved["csv_dialect"] == "plain"
+    mtime = gui_backend.config_mtime(root)
+    with pytest.raises(SettingsError, match="formats: at least one"):
+        gui_backend.save_config(_form(formats=""), root, "cmkadmin", mtime)
+
+
+def test_save_config_does_not_store_inherited_formats(root):
+    gui_backend.save_config(_form(formats="pdf", csv_dialect="excel"), root, "cmkadmin", 0)
+    saved = config_file.load(_cfg(root))
+    assert "formats" not in saved and "csv_dialect" not in saved
+
+
 @pytest.mark.parametrize("field, value", [("workers", "two"), ("margin_mm", "wide")])
 def test_form_values_to_cli_rejects_bad_numbers(field, value):
     with pytest.raises(SettingsError, match=field):
