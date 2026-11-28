@@ -394,6 +394,7 @@ FINAL_STATES = frozenset({"done", "failed", "cancelled"})
 STATE_TITLES = {
     "starting": "Starting",
     "collecting": "Loading the configuration and collecting hosts",
+    "exporting": "Writing the CSV",
     "rendering": "Rendering",
     "merging": "Merging the PDF",
     "done": "Finished",
@@ -646,8 +647,14 @@ def status_summary(view: StatusView) -> dict[str, object]:
         "started_by": str(data.get("started_by", "")),
         "message": data.get("message"),
         "exit_code": data.get("exit_code"),
-        "report": Path(str(output)).name if output and state == "done" else None,
+        "report": Path(str(output)).stem if output and state == "done" else None,
+        "files": _status_files(data) if output and state == "done" else [],
     }
+
+
+def _status_files(data: Mapping[str, object]) -> list[str]:
+    files = data.get("files")
+    return runstate.report_formats({"files": files} if isinstance(files, list) else {})
 
 
 def cancel_report(root: Path) -> bool:
@@ -662,7 +669,8 @@ def cancel_report(root: Path) -> bool:
     return True
 
 
-REPORT_NAME = re.compile(r"^parameter_report_[A-Za-z0-9_.-]+\.pdf$")
+REPORT_STEM = re.compile(r"^parameter_report_[A-Za-z0-9_.-]+$")
+REPORT_FILE = re.compile(r"^(parameter_report_[A-Za-z0-9_.-]+)\.(pdf|csv)$")
 
 
 class NotFound(Exception):
@@ -671,7 +679,7 @@ class NotFound(Exception):
 
 @dataclass(frozen=True)
 class ReportInfo:
-    name: str
+    name: str  # report id: file name without suffix
     created: str
     started_by: str
     hosts: int
@@ -687,6 +695,7 @@ class ReportInfo:
     title: str = ""  # cover_title of the run
     profile: str = ""  # configuration profile of the run
     mail: Mapping[str, object] | None = None  # outcome of the mail step, if it ran
+    files: tuple[tuple[str, int], ...] = ()  # (format, size) of every file, e.g. ("csv", 1234)
 
 
 def result_text(report: ReportInfo) -> str:
@@ -735,9 +744,9 @@ def last_run(
     return "unknown", when, f"no report (see ~/{LOG_FILE})"
 
 
-def _metadata(pdf: Path) -> dict[str, object] | None:
+def _metadata(path: Path) -> dict[str, object] | None:
     try:
-        data = json.loads(pdf.with_suffix(".json").read_text())
+        data = json.loads(path.with_suffix(".json").read_text())
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -778,7 +787,7 @@ def prune_reports(root: Path, site: str) -> list[Path]:
     cutoff = time.time() - RUN_FILE_MAX_AGE
     for run_file in reports.glob("parameter_report_*.toml"):
         try:
-            orphan = not run_file.with_suffix(".pdf").exists()
+            orphan = not run_file.with_suffix(".json").exists()
             if orphan and run_file.stat().st_mtime < cutoff:
                 run_file.unlink()
         except OSError:
@@ -786,20 +795,30 @@ def prune_reports(root: Path, site: str) -> list[Path]:
     return removed
 
 
+def _files(meta_path: Path, meta: Mapping[str, object]) -> tuple[tuple[str, int], ...] | None:
+    """(format, size) of the files of a report; None if one of them is missing."""
+    files = []
+    for fmt in runstate.report_formats(dict(meta)):
+        try:
+            files.append((fmt, runstate.report_file(meta_path, fmt).stat().st_size))
+        except OSError:
+            return None
+    return tuple(files)
+
+
 def list_reports(root: Path, site: str) -> list[ReportInfo]:
     reports = []
-    for pdf in runstate.reports_dir(root).glob(runstate.REPORT_GLOB):
-        meta = _metadata(pdf)
-        try:
-            size = pdf.stat().st_size
-        except OSError:
-            continue
+    for meta_path in runstate.reports_dir(root).glob(runstate.REPORT_GLOB):
+        meta = _metadata(meta_path)
         if meta is None or meta.get("site") != site:
+            continue
+        files = _files(meta_path, meta)
+        if not files:
             continue
         settings = meta.get("settings") if isinstance(meta.get("settings"), dict) else {}
         reports.append(
             ReportInfo(
-                name=pdf.name,
+                name=meta_path.stem,
                 created=str(meta.get("started_at", "")).replace("T", " "),
                 started_by=str(meta.get("started_by", "")),
                 hosts=int(meta.get("hosts", 0)),
@@ -807,7 +826,7 @@ def list_reports(root: Path, site: str) -> list[ReportInfo]:
                 changed_only=bool(settings.get("changed_only")),
                 exit_code=int(meta.get("exit_code", 0)),
                 failed_hosts=len(meta.get("failed_hosts") or []),
-                size=size,
+                size=sum(size for _fmt, size in files),
                 settings=settings,
                 timings=meta.get("timings") or {},
                 peaks=meta.get("peak_rss_mb") or {},
@@ -815,24 +834,37 @@ def list_reports(root: Path, site: str) -> list[ReportInfo]:
                 title=str(settings.get("cover_title") or ""),
                 profile=str(settings.get("profile") or ""),
                 mail=meta.get("mail") if isinstance(meta.get("mail"), dict) else None,
+                files=files,
             )
         )
     return sorted(reports, key=lambda r: r.created, reverse=True)
 
 
+def _report_meta(root: Path, site: str, stem: str) -> tuple[Path, dict[str, object]]:
+    if not REPORT_STEM.fullmatch(stem or ""):
+        raise NotFound(stem)
+    meta_path = runstate.reports_dir(root) / f"{stem}.json"
+    meta = _metadata(meta_path)
+    if meta is None or meta.get("site") != site:
+        raise NotFound(stem)
+    return meta_path, meta
+
+
 def report_path(root: Path, site: str, name: str) -> Path:
-    """Path of a report of this site; rejects anything that is not a plain report name."""
-    if not REPORT_NAME.fullmatch(name or ""):
+    """Path of a file (<id>.pdf or <id>.csv) of a report of this site; rejects anything else."""
+    match = REPORT_FILE.fullmatch(name or "")
+    if not match:
         raise NotFound(name)
-    pdf = runstate.reports_dir(root) / name
-    meta = _metadata(pdf)
-    if not pdf.is_file() or meta is None or meta.get("site") != site:
+    stem, fmt = match.groups()
+    meta_path, meta = _report_meta(root, site, stem)
+    path = runstate.report_file(meta_path, fmt)
+    if fmt not in runstate.report_formats(meta) or not path.is_file():
         raise NotFound(name)
-    return pdf
+    return path
 
 
 def delete_report(root: Path, site: str, name: str) -> None:
-    pdf = report_path(root, site, name)
-    pdf.unlink(missing_ok=True)
-    pdf.with_suffix(".json").unlink(missing_ok=True)
-    pdf.with_suffix(".toml").unlink(missing_ok=True)
+    """Delete every file of a report; name is the report id (a file name is accepted too)."""
+    match = REPORT_FILE.fullmatch(name or "")
+    meta_path, _meta = _report_meta(root, site, match.group(1) if match else name)
+    runstate.remove_report(meta_path)

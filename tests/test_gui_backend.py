@@ -325,7 +325,22 @@ def test_status_summary():
             {"state": "done", "output": "/x/parameter_report_a.pdf"}, False, False
         )
     )
-    assert done["report"] == "parameter_report_a.pdf"
+    assert done["report"] == "parameter_report_a" and done["files"] == ["pdf"]
+    both = gui_backend.status_summary(
+        gui_backend.StatusView(
+            {"state": "done", "output": "/x/parameter_report_a.pdf", "files": ["pdf", "csv"]},
+            False,
+            False,
+        )
+    )
+    assert both["files"] == ["csv", "pdf"]
+    assert summary["files"] == []
+    assert (
+        gui_backend.status_summary(gui_backend.StatusView({"state": "exporting"}, True, False))[
+            "title"
+        ]
+        == "Writing the CSV"
+    )
     crashed = gui_backend.status_summary(
         gui_backend.StatusView({"state": "rendering"}, False, True)
     )
@@ -335,11 +350,19 @@ def test_status_summary():
     )
 
 
+def _age(path, days):
+    """Make every file of the report of path days old."""
+    stamp = time.time() - days * 86400
+    for file in path.parent.glob(path.stem + ".*"):
+        os.utime(file, (stamp, stamp))
+
+
 def _report(root, name, site="cmk", **meta):
     reports = runstate.reports_dir(root)
     reports.mkdir(parents=True, exist_ok=True)
     pdf = reports / name
-    pdf.write_bytes(b"%PDF-1.4 test")
+    for fmt in meta.get("files", ["pdf"]):
+        pdf.with_suffix(f".{fmt}").write_bytes(b"%PDF-1.4 test" if fmt == "pdf" else b"site;h\r\n")
     data = {
         "site": site,
         "started_at": "2026-10-09T15:00:00",
@@ -369,10 +392,26 @@ def test_list_reports(root):
     _report(root, "parameter_report_other.pdf", site="other")
     (runstate.reports_dir(root) / "parameter_report_nometa.pdf").write_bytes(b"%PDF")
     reports = gui_backend.list_reports(root, "cmk")
-    assert [r.name for r in reports] == ["parameter_report_new.pdf", "parameter_report_old.pdf"]
+    assert [r.name for r in reports] == ["parameter_report_new", "parameter_report_old"]
     new = reports[0]
     assert new.changed_only and new.exit_code == 2 and new.failed_hosts == 1
     assert new.size == len(b"%PDF-1.4 test") and new.created == "2026-10-09 15:00:00"
+    assert new.files == (("pdf", len(b"%PDF-1.4 test")),)
+
+
+def test_list_reports_csv_only_and_both(root):
+    _report(root, "parameter_report_c.pdf", files=["csv"], started_at="2026-10-09T15:00:02")
+    _report(root, "parameter_report_b.pdf", files=["csv", "pdf"], started_at="2026-10-09T15:00:01")
+    # metadata names a CSV that is not there (yet): not listed
+    _report(root, "parameter_report_x.pdf", files=["pdf"])
+    meta = runstate.reports_dir(root) / "parameter_report_x.json"
+    meta.write_text(json.dumps({**json.loads(meta.read_text()), "files": ["csv", "pdf"]}))
+    reports = gui_backend.list_reports(root, "cmk")
+    assert [(r.name, r.files) for r in reports] == [
+        ("parameter_report_c", (("csv", 8),)),
+        ("parameter_report_b", (("csv", 8), ("pdf", 13))),
+    ]
+    assert reports[1].size == 21
 
 
 def test_list_reports_title(root):
@@ -386,7 +425,7 @@ def test_report_duration(root):
     _report(root, "parameter_report_a.pdf", finished_at="2026-10-09T15:01:05")
     _report(root, "parameter_report_b.pdf", started_at="2026-10-09T14:00:00")  # no finished_at
     durations = {r.name: r.duration for r in gui_backend.list_reports(root, "cmk")}
-    assert durations == {"parameter_report_a.pdf": 65.0, "parameter_report_b.pdf": None}
+    assert durations == {"parameter_report_a": 65.0, "parameter_report_b": None}
 
 
 @pytest.mark.parametrize(
@@ -414,24 +453,43 @@ def test_format_size(size, text):
 def test_prune_reports_uses_config_retention(root):
     old = _report(root, "parameter_report_a.pdf")
     new = _report(root, "parameter_report_b.pdf")
-    os.utime(old, (time.time() - 3 * 86400,) * 2)
+    _age(old, 3)
     assert gui_backend.prune_reports(root, "cmk") == []  # no retention configured
     (root / "etc/parameter_report.toml").write_text("retention_days = 2\n")
-    assert gui_backend.prune_reports(root, "cmk") == [old]
+    assert gui_backend.prune_reports(root, "cmk") == [old.with_suffix(".json")]
     assert new.exists()
 
 
 def _profile_report(root, name, profile, age_days):
     pdf = _report(root, name, settings={"profile": profile})
-    os.utime(pdf, (time.time() - age_days * 86400,) * 2)
+    _age(pdf, age_days)
     return pdf
 
 
 def test_report_path_and_delete(root):
     pdf = _report(root, "parameter_report_a.pdf")
     assert gui_backend.report_path(root, "cmk", "parameter_report_a.pdf") == pdf
+    with pytest.raises(gui_backend.NotFound):  # not in the metadata files
+        gui_backend.report_path(root, "cmk", "parameter_report_a.csv")
     gui_backend.delete_report(root, "cmk", "parameter_report_a.pdf")
     assert not pdf.exists() and not pdf.with_suffix(".json").exists()
+
+
+def test_report_path_and_delete_csv_report(root):
+    pdf = _report(root, "parameter_report_a.pdf", files=["csv", "pdf"])
+    csv_file = pdf.with_suffix(".csv")
+    assert gui_backend.report_path(root, "cmk", "parameter_report_a.csv") == csv_file
+    assert gui_backend.report_path(root, "cmk", "parameter_report_a.pdf") == pdf
+    pdf.with_suffix(".toml").write_text("")
+    gui_backend.delete_report(root, "cmk", "parameter_report_a")
+    assert list(runstate.reports_dir(root).iterdir()) == []
+
+
+def test_csv_only_report_has_no_pdf_download(root):
+    _report(root, "parameter_report_a.pdf", files=["csv"])
+    (runstate.reports_dir(root) / "parameter_report_a.pdf").write_bytes(b"%PDF")  # stray
+    with pytest.raises(gui_backend.NotFound):
+        gui_backend.report_path(root, "cmk", "parameter_report_a.pdf")
 
 
 @pytest.mark.parametrize(
@@ -440,6 +498,9 @@ def test_report_path_and_delete(root):
         "../../etc/passwd",
         "parameter_report_a.pdf/../../x",
         "status.json",
+        "parameter_report_a.json",
+        "parameter_report_a.txt",
+        "parameter_report_a.pdf.csv",
         "parameter_report_missing.pdf",
         "parameter_report_other.pdf",
         "",
@@ -447,6 +508,7 @@ def test_report_path_and_delete(root):
 )
 def test_report_path_rejects_bad_names(root, name):
     _report(root, "parameter_report_other.pdf", site="other")
+    _report(root, "parameter_report_a.pdf", files=["csv", "pdf"])
     with pytest.raises(gui_backend.NotFound):
         gui_backend.report_path(root, "cmk", name)
     with pytest.raises(gui_backend.NotFound):
@@ -810,11 +872,11 @@ def test_retention_applies_to_all_reports(root):
     old_a = _report(root, "parameter_report_a.pdf", settings={"profile": "a"})
     old_b = _report(root, "parameter_report_b.pdf", settings={})
     for pdf in (old_a, old_b):
-        os.utime(pdf, (time.time() - 3 * 86400,) * 2)
+        _age(pdf, 3)
     (root / "etc/parameter_report.toml").write_text("retention_days = 2\n")
-    assert sorted(p.name for p in gui_backend.prune_reports(root, "cmk")) == [
-        old_a.name,
-        old_b.name,
+    assert sorted(p.stem for p in gui_backend.prune_reports(root, "cmk")) == [
+        old_a.stem,
+        old_b.stem,
     ]
 
 

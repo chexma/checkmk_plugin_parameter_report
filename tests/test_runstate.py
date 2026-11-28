@@ -78,15 +78,20 @@ def test_write_metadata(tmp_path):
     }
 
 
-def _report(directory, name, mtime, site="cmk", profile=None):
-    pdf = directory / name
-    pdf.write_bytes(b"%PDF")
+def _report(directory, name, mtime, site="cmk", profile=None, files=None):
+    """A report; returns its metadata path (what retention reports as removed)."""
+    path = directory / name
     meta = {"site": site}
     if profile is not None:
         meta["settings"] = {"profile": profile}
-    pdf.with_suffix(".json").write_text(json.dumps(meta))
-    os.utime(pdf, (mtime, mtime))
-    return pdf
+    if files is not None:
+        meta["files"] = files
+    for fmt in files or ["pdf"]:
+        path.with_suffix(f".{fmt}").write_bytes(b"data")
+    path.with_suffix(".json").write_text(json.dumps(meta))
+    for file in path.parent.glob(path.stem + ".*"):
+        os.utime(file, (mtime, mtime))
+    return path.with_suffix(".json")
 
 
 def test_retention_by_age(tmp_path):
@@ -145,7 +150,7 @@ def test_retention_only_touches_reports_of_this_site(tmp_path):
     mine_old = _report(tmp_path, "parameter_report_a.pdf", 1000)
     mine_new = _report(tmp_path, "parameter_report_b.pdf", 3000)
     foreign = _report(tmp_path, "parameter_report_c.pdf", 500, site="other")
-    hand = tmp_path / "parameter_report_hand.pdf"
+    hand = tmp_path / "parameter_report_hand.pdf"  # no metadata: not written by this tool
     hand.write_bytes(b"%PDF")
     os.utime(hand, (100, 100))
     assert runstate.apply_retention(tmp_path, "cmk", 1, now=1000 + 86400 + 1) == [mine_old]
@@ -158,7 +163,7 @@ def test_retention_tolerates_vanishing_files(tmp_path, monkeypatch):
     real_stat = Path.stat
 
     def stat(self, *args, **kwargs):
-        if self.name == "parameter_report_a.pdf":
+        if self.name == "parameter_report_a.json":
             raise FileNotFoundError(self)
         return real_stat(self, *args, **kwargs)
 
@@ -194,10 +199,52 @@ def test_second_signal_during_cancel_is_ignored():
 
 
 def test_retention_removes_run_file(tmp_path):
-    pdf = tmp_path / "parameter_report_a.pdf"
-    pdf.write_bytes(b"%PDF")
-    pdf.with_suffix(".json").write_text('{"site": "cmk"}')
-    pdf.with_suffix(".toml").write_text("min_split_lines = 1\n")
-    os.utime(pdf, (1000, 1000))
-    assert runstate.apply_retention(tmp_path, "cmk", 1) == [pdf]
-    assert not pdf.with_suffix(".toml").exists()
+    meta = _report(tmp_path, "parameter_report_a.pdf", 1000)
+    meta.with_suffix(".toml").write_text("min_split_lines = 1\n")
+    assert runstate.apply_retention(tmp_path, "cmk", 1) == [meta]
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("files", [["csv"], ["csv", "pdf"], None])
+def test_retention_removes_every_file_of_a_report(tmp_path, files):
+    meta = _report(tmp_path, "parameter_report_a.pdf", 1000, files=files)
+    meta.with_suffix(".toml").write_text("")
+    for name in ("status.json", "schedule_state.json"):
+        (tmp_path / name).write_text("{}")
+        os.utime(tmp_path / name, (1000, 1000))
+    assert runstate.apply_retention(tmp_path, "cmk", 1) == [meta]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["schedule_state.json", "status.json"]
+
+
+def test_report_file_and_formats(tmp_path):
+    output = tmp_path / "parameter_report_1.pdf"
+    assert runstate.report_file(output, "csv") == tmp_path / "parameter_report_1.csv"
+    assert runstate.report_file(output, "pdf") == output
+    assert runstate.report_formats({"files": ["csv"]}) == ["csv"]
+    assert runstate.report_formats({"files": ["csv", "pdf"]}) == ["csv", "pdf"]
+    assert runstate.report_formats({}) == ["pdf"]  # metadata of 0.1.0
+    assert runstate.report_formats({"files": "pdf"}) == ["pdf"]
+    assert runstate.report_formats({"files": ["pdf", "../x"]}) == ["pdf"]
+
+
+def test_remove_report(tmp_path):
+    meta = _report(tmp_path, "parameter_report_a.pdf", 1000, files=["csv", "pdf"])
+    meta.with_suffix(".toml").write_text("")
+    other = _report(tmp_path, "parameter_report_b.pdf", 1000)
+    runstate.remove_report(meta)
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "parameter_report_b.json",
+        "parameter_report_b.pdf",
+    ]
+    assert other.exists()
+
+
+def test_cleanup_removes_stale_csv_part_files_of_this_site(tmp_path):
+    part = runstate.part_file(tmp_path / "parameter_report_a.csv", "cmk")
+    assert part.name == "parameter_report_a.csv.cmk.part"
+    part.write_text("x")
+    foreign = runstate.part_file(tmp_path / "parameter_report_c.csv", "other")
+    foreign.write_text("x")
+    keep = _report(tmp_path, "parameter_report_b.pdf", 1000)
+    assert runstate.cleanup_stale_temp(tmp_path, "cmk") == 1
+    assert not part.exists() and keep.exists() and foreign.exists()

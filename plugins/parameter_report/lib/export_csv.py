@@ -16,6 +16,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from .model import HostReport, ParamSet, ServiceReport
+from .runstate import part_file
 from .values import format_value, mask_secrets
 
 COLUMNS = (
@@ -110,7 +111,7 @@ def write_csv(hosts: Sequence[HostReport], site: str, path: Path, dialect: str) 
 
     On any failure (also a cancel) no file is left behind.
     """
-    part = path.with_name(path.name + ".part")
+    part = part_file(path, site)
     excel = dialect == "excel"
     count = 0
     try:

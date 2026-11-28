@@ -11,13 +11,14 @@ import importlib
 import multiprocessing
 import os
 import sys
+import time
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
-from . import config_file, mailer, profiles, runstate
+from . import config_file, export_csv, mailer, profiles, runstate
 from .model import (
     CollectResult,
     HostReport,
@@ -192,6 +193,11 @@ def _fail(status: runstate.StatusFile, message: str) -> int:
     return 1
 
 
+def _remove_files(output: Path, formats: Sequence[str]) -> None:
+    for fmt in formats:
+        runstate.report_file(output, fmt).unlink(missing_ok=True)
+
+
 def _base_retention() -> int:
     """retention_days of the base: site-wide, whatever a --config file says."""
     try:
@@ -240,32 +246,56 @@ def _build(
         state = "merging" if done == total else "rendering"
         status.update(state=state, phase_progress=[done, total])
 
-    status.update(state="rendering", phase_progress=[0, len(hosts)])
+    timings = dict(result.timings)
+    worker_peak = 0
+    written: list[str] = []
     try:
-        built = build_report(hosts, summary, output, settings, progress=progress)
-    except (ReportError, OSError) as exc:
-        return _fail(status, str(exc))
-    timings = {**result.timings, **built.timings}
-    peaks["main"] = runstate.peak_rss_mb()
-    peaks["render_worker"] = built.worker_peak_mb
+        if "csv" in settings.formats:
+            status.update(state="exporting")
+            started = time.perf_counter()
+            export_csv.write_csv(
+                hosts, result.site, runstate.report_file(output, "csv"), settings.csv_dialect
+            )
+            timings["csv"] = time.perf_counter() - started
+            written.append("csv")
+        if "pdf" in settings.formats:
+            status.update(state="rendering", phase_progress=[0, len(hosts)])
+            try:
+                built = build_report(hosts, summary, output, settings, progress=progress)
+            except (ReportError, OSError) as exc:
+                _remove_files(output, settings.formats)
+                return _fail(status, str(exc))
+            timings.update(built.timings)
+            worker_peak = built.worker_peak_mb
+            written.append("pdf")
+        peaks["main"] = runstate.peak_rss_mb()
+        peaks["render_worker"] = worker_peak
 
-    exit_code = 2 if failed else 0
-    metadata: dict[str, object] = {
-        "site": os.environ["OMD_SITE"],
-        "settings": asdict(settings),
-        "output": output,
-        "started_by": started_by,
-        "started_at": now.isoformat(timespec="seconds"),
-        "finished_at": datetime.now().isoformat(timespec="seconds"),
-        "exit_code": exit_code,
-        "hosts": summary.host_count,
-        "services": summary.service_count,
-        "failed_hosts": [list(item) for item in failed],
-        "timings": {phase: round(seconds, 2) for phase, seconds in timings.items()},
-        "peak_rss_mb": peaks,
-    }
-    # Before mailing: the report must be visible even if the mail step hangs or is killed
-    runstate.write_metadata(output, metadata)
+        exit_code = 2 if failed else 0
+        metadata: dict[str, object] = {
+            "site": os.environ["OMD_SITE"],
+            "settings": asdict(settings),
+            "output": output,
+            "files": written,
+            "sizes": {fmt: runstate.report_file(output, fmt).stat().st_size for fmt in written},
+            "started_by": started_by,
+            "started_at": now.isoformat(timespec="seconds"),
+            "finished_at": datetime.now().isoformat(timespec="seconds"),
+            "exit_code": exit_code,
+            "hosts": summary.host_count,
+            "services": summary.service_count,
+            "failed_hosts": [list(item) for item in failed],
+            "timings": {phase: round(seconds, 2) for phase, seconds in timings.items()},
+            "peak_rss_mb": peaks,
+        }
+        # Before mailing: the report must be visible even if the mail step hangs or is killed
+        runstate.write_metadata(output, metadata)
+    except BaseException:
+        # A listed report is complete: no file of a failed or cancelled run stays
+        _remove_files(output, settings.formats)
+        output.with_suffix(".json").unlink(missing_ok=True)
+        raise
+    files = [runstate.report_file(output, fmt) for fmt in written]
 
     if settings.mail_to:
         try:
@@ -278,20 +308,22 @@ def _build(
                 "error": f"mail settings: {exc}",
             }
         else:
-            mail = mailer.send_report(output, summary, settings, mail_settings)
+            mail = mailer.send_report(files, summary, settings, mail_settings)
         if mail["error"]:
             _err(f"Warning: mail not sent: {mail['error']}")
         runstate.write_metadata(output, {**metadata, "mail": mail})
     runstate.apply_retention(output.parent, os.environ["OMD_SITE"], _base_retention())
-    message = f"{len(failed)} host(s) with errors, see cover page" if failed else None
-    status.update(state="done", exit_code=exit_code, message=message)
+    where = ", see cover page" if "pdf" in written else ", see column error of the CSV"
+    message = f"{len(failed)} host(s) with errors{where}" if failed else None
+    status.update(state="done", exit_code=exit_code, message=message, files=written)
 
     if verbose:
         for phase, seconds in timings.items():
             _err(f"{phase:14s} {seconds:7.2f}s")
         for scope in ("main", "collect", "render_worker"):
             _err(f"peak {scope:13s} {peaks[scope]:5d} MB")
-    print(output)
+    for file in files:
+        print(file)
     if failed:
         _err(f"Warning: {message}.")
     return exit_code

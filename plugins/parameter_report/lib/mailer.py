@@ -1,8 +1,13 @@
-"""Mail a finished report like Checkmk's report scheduler: sendmail, PDF attached."""
+"""Mail a finished report like Checkmk's report scheduler: sendmail, files attached.
+
+The PDF is attached as it is, the CSV as ZIP (it shrinks to about a tenth).
+"""
 
 from __future__ import annotations
 
+import io
 import signal
+import zipfile
 from collections.abc import Sequence
 from email.message import EmailMessage
 from email.utils import formatdate
@@ -46,7 +51,7 @@ def _send(message: EmailMessage, recipients: Sequence[str], sender: str) -> None
 
 
 def _body(
-    pdf: Path,
+    files: Sequence[Path],
     summary: ReportSummary,
     settings: Settings,
     attached: bool,
@@ -67,40 +72,54 @@ def _body(
         lines.append(f"  - {host}")
     if len(summary.failed_hosts) > MAX_LISTED_ERRORS:
         lines.append("  - …")
-    lines += ["", f"{text(lang, 'mail_file')}: {pdf.name}"]
+    lines.append("")
+    lines += [f"{text(lang, 'mail_file')}: {path.name}" for path in files]
     if not attached:
         key = "mail_send_failed" if send_failed else "mail_too_large"
         lines += ["", text(lang, key, size=f"{size_mb:.1f}")]
     return "\n".join(lines) + "\n"
 
 
+def _attachment(path: Path) -> tuple[bytes, str, str, str]:
+    """(content, maintype, subtype, filename) of a report file as attached."""
+    if path.suffix == ".pdf":
+        return path.read_bytes(), "application", "pdf", path.name
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.write(path, path.name)
+    return buffer.getvalue(), "application", "zip", f"{path.name}.zip"
+
+
 def compose(
-    pdf: Path,
+    files: Sequence[Path],
     summary: ReportSummary,
     settings: Settings,
     mail: MailSettings,
     send_failed: bool = False,
 ) -> tuple[EmailMessage, bool]:
-    """The message and whether the PDF is attached (send_failed: retry without it)."""
+    """The message and whether the files are attached (send_failed: retry without them).
+
+    All or none: the limit applies to the sum of the attachments as sent.
+    """
     name = text(settings.language, "title")
     subject = report_title(settings)  # the default title is the product name: not repeated
     if subject != name:
         subject = text(settings.language, "mail_subject", title=subject)
     if settings.profile:
         subject += f" ({settings.profile})"
-    size = pdf.stat().st_size
-    # The limit applies to the mail as sent: base64 makes the PDF a third larger
+    attachments = [_attachment(path) for path in files]
+    size = sum(len(content) for content, *_rest in attachments)
+    # The limit applies to the mail as sent: base64 makes the files a third larger
     attached = not send_failed and size * 4 / 3 + HEADROOM <= mail.max_attachment_mb * 1024 * 1024
     message = EmailMessage()
     message["Subject"] = subject
     message["From"] = mail.sender or default_sender()
     message["To"] = ", ".join(settings.mail_to)
     message["Date"] = formatdate(localtime=True)
-    message.set_content(_body(pdf, summary, settings, attached, size / 1024 / 1024, send_failed))
+    message.set_content(_body(files, summary, settings, attached, size / 1024 / 1024, send_failed))
     if attached:
-        message.add_attachment(
-            pdf.read_bytes(), maintype="application", subtype="pdf", filename=pdf.name
-        )
+        for content, maintype, subtype, filename in attachments:
+            message.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)
     return message, attached
 
 
@@ -117,7 +136,9 @@ def send_test(
     _send(message, list(recipients), str(message["From"]))
 
 
-def send_report(pdf: Path, summary: ReportSummary, settings: Settings, mail: MailSettings) -> dict:
+def send_report(
+    files: Sequence[Path], summary: ReportSummary, settings: Settings, mail: MailSettings
+) -> dict:
     result: dict = {
         "to": list(settings.mail_to),
         "sent": False,
@@ -126,7 +147,7 @@ def send_report(pdf: Path, summary: ReportSummary, settings: Settings, mail: Mai
     }
     recipients = list(settings.mail_to)
     try:
-        message, attached = compose(pdf, summary, settings, mail)
+        message, attached = compose(files, summary, settings, mail)
         try:
             _send(message, recipients, str(message["From"]))
         except TimeoutError:
@@ -135,7 +156,7 @@ def send_report(pdf: Path, summary: ReportSummary, settings: Settings, mail: Mai
             if not attached:
                 raise
             # often the mail is too large for the MTA: retry once without the attachment
-            message, _ = compose(pdf, summary, settings, mail, send_failed=True)
+            message, _ = compose(files, summary, settings, mail, send_failed=True)
             try:
                 _send(message, recipients, str(message["From"]))
             except Exception as second:
@@ -145,7 +166,7 @@ def send_report(pdf: Path, summary: ReportSummary, settings: Settings, mail: Mai
                 ) from None
             attached = False
         result["attached"] = attached
-    except Exception as exc:  # sendmail missing, exit code, unreadable PDF: the report stays
+    except Exception as exc:  # sendmail missing, exit code, unreadable file: the report stays
         result["error"] = str(exc) or type(exc).__name__
     else:
         result["sent"] = True

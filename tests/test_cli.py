@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from cmk_addons.plugins.parameter_report.lib import cli, config_file, runstate
+from cmk_addons.plugins.parameter_report.lib.report import ReportError
 
 FAKE_VARS = [
     "PR_FAKE_HOSTS",
@@ -468,7 +469,8 @@ def _old_report(site, name, profile):
     pdf.with_suffix(".json").write_text(
         json.dumps({"site": "cmk", "settings": {"profile": profile}})
     )
-    os.utime(pdf, (time.time() - 3 * 86400,) * 2)
+    for path in (pdf, pdf.with_suffix(".json")):
+        os.utime(path, (time.time() - 3 * 86400,) * 2)
     return pdf
 
 
@@ -525,3 +527,107 @@ def test_run_applies_differences_and_passes_used_timeperiods(site, tmp_path, mon
     sets = captured["hosts"][0].services[0].param_sets
     assert [ps.timeperiod for ps in sets] == [None, "night"]
     assert [p.name for p in captured["summary"].timeperiods] == ["night"]
+
+
+# --- formats -----------------------------------------------------------------
+
+
+def _states(monkeypatch):
+    seen = []
+    real = runstate.StatusFile.update
+
+    def update(self, **changes):
+        if "state" in changes:
+            seen.append(changes["state"])
+        return real(self, **changes)
+
+    monkeypatch.setattr(runstate.StatusFile, "update", update)
+    return seen
+
+
+def test_csv_only(site, tmp_path, monkeypatch, capsys):
+    states = _states(monkeypatch)
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out), formats=["csv"]) == 0
+    csv_file = tmp_path / "r.csv"
+    assert not out.exists()
+    raw = csv_file.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbfsite;host;")  # excel dialect is the default
+    meta = _meta(out)
+    assert meta["files"] == ["csv"] and meta["sizes"] == {"csv": len(raw)}
+    assert meta["hosts"] == 2 and meta["exit_code"] == 0
+    assert "csv" in meta["timings"]
+    assert states == ["collecting", "exporting", "done"]
+    status = _status(site)
+    assert status["files"] == ["csv"]
+    assert capsys.readouterr().out.splitlines() == [str(csv_file)]
+
+
+def test_pdf_and_csv(site, tmp_path, capsys):
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out), formats=["pdf", "csv"], csv_dialect="plain") == 0
+    csv_file = tmp_path / "r.csv"
+    assert out.read_bytes().startswith(b"%PDF")
+    assert csv_file.read_bytes().startswith(b"site,host,")
+    meta = _meta(out)
+    assert meta["files"] == ["csv", "pdf"]
+    assert meta["sizes"] == {"csv": csv_file.stat().st_size, "pdf": out.stat().st_size}
+    assert _status(site)["files"] == ["csv", "pdf"]
+    assert capsys.readouterr().out.splitlines() == [str(csv_file), str(out)]
+
+
+def test_pdf_only_is_the_default(site, tmp_path):
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out)) == 0
+    assert _meta(out)["files"] == ["pdf"] and not (tmp_path / "r.csv").exists()
+
+
+def test_csv_only_with_failed_host(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("PR_FAKE_ERRORS", "b")
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out), formats=["csv"], csv_dialect="plain") == 2
+    text = (tmp_path / "r.csv").read_text()
+    assert "cmk,b,,,,,,,,,,,,,,Boom" in text
+
+
+def test_changed_only_applies_to_csv(site, tmp_path):
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out), formats=["csv"], changed_only=True) == 0
+    text = (tmp_path / "r.csv").read_text(encoding="utf-8-sig")
+    assert ";levels;" in text and ";average;" not in text
+
+
+@pytest.mark.parametrize("error", [ReportError("render failed"), runstate.Cancelled("SIGTERM")])
+def test_pdf_failure_removes_the_csv(site, tmp_path, monkeypatch, error):
+    def broken(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(cli, "build_report", broken)
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out), formats=["csv", "pdf"]) == 1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["record.json", "run.toml", "site"]
+    expected = "cancelled" if isinstance(error, runstate.Cancelled) else "failed"
+    assert _status(site)["state"] == expected
+
+
+def test_metadata_failure_removes_written_files(site, tmp_path, monkeypatch):
+    def broken(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(runstate, "write_metadata", broken)
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out), formats=["csv", "pdf"]) == 1
+    assert not out.exists() and not (tmp_path / "r.csv").exists()
+
+
+def test_csv_mail_attaches_zip(site, tmp_path, monkeypatch):
+    from cmk_addons.plugins.parameter_report.lib import mailer
+
+    messages = []
+    monkeypatch.setattr(mailer, "_send", lambda message, *_args: messages.append(message))
+    monkeypatch.setattr(mailer, "default_sender", lambda: "s@h.de")
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out), formats=["csv"], mail_to=["a@b.de"]) == 0
+    names = [part.get_filename() for part in messages[0].iter_attachments()]
+    assert names == ["r.csv.zip"]
+    assert _meta(out)["mail"]["attached"] is True

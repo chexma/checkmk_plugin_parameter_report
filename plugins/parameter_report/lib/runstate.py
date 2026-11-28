@@ -22,7 +22,16 @@ from typing import IO
 
 TEMP_PREFIX = ".parameter_report-"
 SITE_MARKER = ".site"  # inside a temp dir: the site that created it
-REPORT_GLOB = "parameter_report_*.pdf"
+# A report is identified by its metadata file; the files it lists sit next to it
+REPORT_GLOB = "parameter_report_*.json"
+REPORT_FORMATS = ("csv", "pdf")
+REPORT_SUFFIXES = (".pdf", ".csv", ".json", ".toml")  # .toml: run file of the web page
+PART_SUFFIX = ".part"  # unfinished CSV: <report>.csv.<site>.part
+
+
+def part_file(path: Path, site: str) -> Path:
+    """Where a file is written before its final rename; carries the site for the cleanup."""
+    return path.with_name(f"{path.name}.{site}{PART_SUFFIX}")
 
 
 class Cancelled(BaseException):
@@ -118,8 +127,27 @@ class StatusFile:
         os.replace(tmp, self.path)
 
 
-def write_metadata(pdf: Path, data: dict[str, object]) -> None:
-    pdf.with_suffix(".json").write_text(json.dumps(data, indent=2, default=str))
+def write_metadata(output: Path, data: dict[str, object]) -> None:
+    output.with_suffix(".json").write_text(json.dumps(data, indent=2, default=str))
+
+
+def report_file(output: Path, fmt: str) -> Path:
+    """File of one format of a report; output is the report path (with suffix .pdf)."""
+    return output.with_suffix(f".{fmt}")
+
+
+def report_formats(meta: dict[str, object]) -> list[str]:
+    """Formats a report has, from its metadata; reports without "files" have a PDF only."""
+    files = meta.get("files")
+    if not isinstance(files, list):
+        return ["pdf"]
+    return [fmt for fmt in REPORT_FORMATS if fmt in files]
+
+
+def remove_report(meta_path: Path) -> None:
+    """Delete every file of a report (PDF, CSV, metadata, run file)."""
+    for suffix in REPORT_SUFFIXES:
+        meta_path.with_suffix(suffix).unlink(missing_ok=True)
 
 
 def apply_retention(
@@ -134,29 +162,30 @@ def apply_retention(
         return []
     cutoff = (time.time() if now is None else now) - max_age_days * 86400
     removed = []
-    for pdf in directory.glob(REPORT_GLOB):
+    for meta_path in directory.glob(REPORT_GLOB):
         try:
-            meta = json.loads(pdf.with_suffix(".json").read_text())
-            mtime = pdf.stat().st_mtime
+            meta = json.loads(meta_path.read_text())
+            mtime = meta_path.stat().st_mtime
         except (OSError, ValueError):
             continue  # vanished meanwhile, or not written by this tool
         if isinstance(meta, dict) and meta.get("site") == site and mtime < cutoff:
-            pdf.unlink(missing_ok=True)
-            pdf.with_suffix(".json").unlink(missing_ok=True)
-            pdf.with_suffix(".toml").unlink(missing_ok=True)  # run file of the web page
-            removed.append(pdf)
+            remove_report(meta_path)
+            removed.append(meta_path)
     return removed
 
 
 def cleanup_stale_temp(directory: Path, site: str) -> int:
-    """Remove temp dirs of killed runs of this site.
+    """Remove temp dirs and unfinished CSV files of killed runs of this site.
 
-    Safe because the per-site lock excludes parallel runs; dirs of other sites
+    Safe because the per-site lock excludes parallel runs; files of other sites
     (shared output directory) are left alone.
     """
     if not directory.is_dir():
         return 0
     removed = 0
+    for part in directory.glob(f"parameter_report_*.{site}{PART_SUFFIX}"):
+        part.unlink(missing_ok=True)
+        removed += 1
     for path in directory.glob(f"{TEMP_PREFIX}*"):
         try:
             owner = (path / SITE_MARKER).read_text().strip()
