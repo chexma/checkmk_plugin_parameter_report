@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.0] - 2026-11-28
+
+- CSV export: `formats = ["pdf", "csv"]` writes the effective parameters
+  also (or only) as CSV, one row per host, service, time period and
+  parameter, with the value as text and as JSON, its origin and the Setup
+  folder of the host. `csv_dialect` chooses `excel` (semicolon, BOM, formula
+  cells neutralised) or `plain` (RFC 4180, for scripts). Passwords are
+  masked in both value columns.
+- Web pages: checkboxes *PDF*/*CSV* and *CSV dialect* in *Report content*,
+  one download button per file, the formats in the summary of *Create
+  report*.
+- Mail: the CSV is attached as ZIP; `max_attachment_mb` applies to all
+  attachments together.
+- Reports are identified by their metadata file, which lists the written
+  files (`files`, `sizes`); delete and retention remove all files of a
+  report. If the PDF fails after the CSV was written, no file is left.
+
 ## [0.1.0] - 2026-10-12
 
 First published version.

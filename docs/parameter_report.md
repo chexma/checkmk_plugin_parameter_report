@@ -1,9 +1,10 @@
 # cmk-parameter-report
 
-PDF with all hosts of the site and the effective parameters of all services.
-Loads the Checkmk configuration once; tested with Checkmk 2.5.0p15 Ultimate.
-The command line is the only place that creates reports; the web page starts
-it, reads the status file and offers the PDFs. All settings live in a base
+PDF with all hosts of the site and the effective parameters of all services,
+and/or the same data as CSV (see *CSV export*). Loads the Checkmk
+configuration once; tested with Checkmk 2.5.0p15 Ultimate. The command line
+is the only place that creates reports; the web page starts it, reads the
+status file and offers the files. All settings live in a base
 configuration (`~/etc/parameter_report.toml`) and optionally in profiles
 (`~/etc/parameter_report.d/<name>.toml`); both can be edited on the web page.
 
@@ -25,24 +26,24 @@ Report* (`parameter_report.py`), the page *Create report*
   While a report is running, a note is shown instead.
 - **Configuration:** button, opens the configuration page.
 - **Current run:** phase, progress bar (updated every 3 s), start time and
-  user, button *Cancel* (sends SIGTERM, clean abort), after the end the button
-  *Download PDF*. The coloured edge shows the state (yellow: running or
+  user, button *Cancel* (sends SIGTERM, clean abort), after the end the
+  buttons *Download PDF* and/or *Download CSV*. The coloured edge shows the state (yellow: running or
   cancelled, green: done, red: failed). If a run was killed, a warning
   appears; a new start is possible.
 - **Reports:** all reports of this site from `~/var/parameter_report/`
   (including those created by cron), full width, newest first:
   - *Report*: title of the cover page, profile as a badge, below it the time
     and who started it ("scheduler" for scheduled runs). A click on the title
-    opens the details (settings, time per phase, memory, mail result, file
-    name). The report of the last run is marked *Latest*.
+    opens the details (settings, time per phase, memory, mail result, files
+    with their size). The report of the last run is marked *Latest*.
   - *Scope*: hosts and services; "only changed parameters" if the report
     contains only values set by rules.
   - *Result*: state in Checkmk colours. For OK nothing else is shown;
     otherwise the reason ("3 host(s) with errors", "exit code 1", "mail
-    failed"). Below it the runtime (start to end), the size and the mail
-    state.
-  - Buttons *Download* and *Delete report* (deletes PDF, metadata and run
-    file).
+    failed"). Below it the runtime (start to end), the size (all files
+    together) and the mail state.
+  - Buttons *Download PDF* and/or *Download CSV* (one per file of the
+    report) and *Delete report* (deletes PDF, CSV, metadata and run file).
 
   Opening the page deletes reports older than `retention_days` of the base
   (see *Retention*), so old reports disappear even when no new run takes
@@ -51,8 +52,8 @@ Report* (`parameter_report.py`), the page *Create report*
 ### Page Create report
 
 - Selection *Profile* (Base = only the base) with a summary of the selected
-  entry (description, host selection, title, customer, company, schedule,
-  recipients) and the link *Edit* to the configuration page. Changing the
+  entry (description, host selection, formats, title, customer, company,
+  schedule, recipients) and the link *Edit* to the configuration page. Changing the
   selection reloads the page.
 - No settings are entered here: the run uses the saved values of the base or
   the profile. For a different run (e.g. a single host) create a profile.
@@ -164,6 +165,20 @@ below (column *Setting*) and are keys of the configuration file. Variants
 All criteria apply together. Hosts named in `hosts` that are outside the
 selection are reported as "unknown host".
 
+### Formats
+
+On the web page in the section *Report content* (checkboxes *PDF* and *CSV*,
+selection *CSV dialect*); can be set in the base and per profile.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `formats` | `["pdf"]` | files a run writes: `"pdf"`, `"csv"` or both; at least one |
+| `csv_dialect` | `excel` | `excel`: for spreadsheets, `plain`: for scripts (see *CSV export*) |
+
+The selection (`hosts`, `folders`, `host_tags`, `host_labels`,
+`changed_only`) applies to both files; layout and cover page settings only
+to the PDF.
+
 ### Language and date format
 
 On the web page in the section *Report content*; can be set in the base and
@@ -216,7 +231,7 @@ whole site and belong only in the base; in a profile they are an error
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `output` | `~/var/parameter_report/parameter_report_<date>_<time>_<id>.pdf` | target PDF |
+| `output` | `~/var/parameter_report/parameter_report_<date>_<time>_<id>.pdf` | target PDF; the CSV gets the same name with `.csv`, also when no PDF is written |
 | `collect_mode` | `subprocess` | load the configuration in a separate process (`inline`: in the main process, faster, more memory) |
 | `workers` | 2 (1 with fewer than 4 CPUs) | render processes; more = faster, but more RAM |
 | `chunk_size` | 50 | hosts per render chunk |
@@ -311,6 +326,8 @@ chunk_size = 50
 retention_days = 90
 folders = ["linux"]
 changed_only = false
+formats = ["pdf", "csv"]
+csv_dialect = "excel"
 language = "en"
 date_format = "YYYY-MM-DD"
 column_widths = [34, 22, 14, 16]
@@ -354,6 +371,62 @@ cover_title = "Linux hosts"
   default. If a rule sets exactly the default, the value is not marked.
 - Passwords appear as `***` or as the ID in the password store.
 
+## CSV export
+
+With `"csv"` in `formats` the run writes `<name>.csv` next to the PDF (or
+alone): the effective parameters of the same hosts and services as the PDF,
+one row per parameter ("long format"), for filtering in a spreadsheet and for
+scripts. The CSV is written before the PDF (a few seconds); if the PDF then
+fails, the CSV is removed as well, so a listed report is always complete.
+
+Columns (header row with these fixed English names, also for `language =
+"de"`):
+
+| Column | Content |
+|---|---|
+| `site` | site ID |
+| `host` | host name |
+| `folder` | Setup folder of the host, e.g. `linux/web`; empty for the main folder |
+| `service` | service name |
+| `check_plugin` | check plugin |
+| `item` | item, empty if the service has none |
+| `timeperiod` | empty for the main values, otherwise the ID of the time period |
+| `timeperiod_alias` | alias of that time period |
+| `always_active` | main values only: the always active time periods counted in, e.g. `24X7` |
+| `parameter` | parameter name (top level, as in the PDF) |
+| `value` | value as in the PDF (`80.0 / 90.0`), not shortened |
+| `value_json` | value as JSON (`[80.0, 90.0]`) for scripts |
+| `origin` | `default`, `discovered` or `rule` (`rule` = highlighted in the PDF) |
+| `enforced` | `yes` for enforced services |
+| `servicegroups` | service groups, separated by `, ` |
+| `error` | the error of a host whose data could not be collected |
+
+- Rows for time periods contain only the values that differ from the main
+  values, as in the PDF (see *Time-specific parameters*). The definitions of
+  the time periods are only in the PDF appendix.
+- A service without parameters, a host without services and a host with an
+  error get one row each with the parameter columns empty, so the CSV lists
+  the same hosts and services as the PDF. With `changed_only` services
+  without values set by rules are left out, as in the PDF.
+- Passwords: `value` shows `***` or `Password store: <ID>`, `value_json`
+  `"***"` or `{"password_store": "<ID>"}`; the secret itself is never
+  written.
+
+Dialects:
+
+| | `excel` (default) | `plain` |
+|---|---|---|
+| separator | `;` | `,` |
+| encoding | UTF-8 with BOM | UTF-8 without BOM |
+| cells starting with `=`, `+`, `-`, `@` | get a leading `'` (Excel would run them as a formula); numbers like `-5` stay | unchanged |
+| long cells | cut after 32,000 characters with ` … [truncated]` (Excel limit) | unchanged |
+
+`excel` opens with a double click in German and English Excel with the
+columns split and umlauts correct. `plain` follows RFC 4180 and is meant for
+`csv.reader`, pandas and the like. Line ends are CRLF in both. Excel shows at
+most 1,048,576 rows (about 3,400 hosts with 50 services and 6 parameters
+each); larger CSVs need `plain` and a script, or a host selection.
+
 ## Status file, metadata, lock
 
 Only one report runs per site at a time (lock
@@ -369,18 +442,22 @@ run:
  "exit_code": null, "message": null}
 ```
 
-`state`: `starting`, `collecting`, `rendering`, `merging`, `done`, `failed`,
-`cancelled`. Next to every PDF there is `<name>.json` with site, settings,
-who started it, times, number of hosts/services, hosts with errors and peak
-memory.
+`state`: `starting`, `collecting`, `exporting` (writing the CSV),
+`rendering`, `merging`, `done`, `failed`, `cancelled`; with `done` the status
+also lists the written formats (`"files": ["csv", "pdf"]`). Every report has
+`<name>.json` with site, settings, the written formats (`files`) and their
+sizes (`sizes`), who started it, times, number of hosts/services, hosts with
+errors and peak memory. The JSON file identifies the report: the web page
+lists a report only if it exists and all files it names are there. A CSV
+being written is called `<name>.csv.<site>.part` until it is complete.
 
 Runs from the web page additionally write a run file
-`parameter_report_<…>.toml` next to PDF and JSON: the complete settings of
+`parameter_report_<…>.toml` next to the report files: the complete settings of
 the run (base and profile, including `output`, `status_file`, `started_by`);
 the run starts with `--config <run file>`. It is deleted together with the
 report (*Delete*, `retention_days`); the web page removes run files without
-a PDF (failed start) after one day. A run can be repeated with
-`cmk-parameter-report --config <run file>`; this overwrites the same PDF. A
+metadata (failed start) after one day. A run can be repeated with
+`cmk-parameter-report --config <run file>`; this overwrites the same files. A
 run file contains a fixed `output` and `started_by` and must therefore not
 be reused as a cron configuration (every run would overwrite the same PDF);
 for cron use a separate file without `output`.
@@ -401,10 +478,12 @@ web page is opened, reports older than N days are deleted, no matter which
 profile they belong to; 0 = never. A run with `--config` also uses the value
 of the base; `retention_days` in such a file is not used for this.
 
-Retention and the clean-up of old temporary directories only affect files
-that this report wrote for this site (metadata with `"site"`, or a marker in
-the temporary directory); other files in a shared target directory are left
-alone.
+Retention deletes all files of a report (PDF, CSV, metadata, run file); the
+age is that of the metadata file. Retention and the clean-up of old
+temporary directories and unfinished CSV files only affect files that this
+report wrote for this site (metadata with `"site"`, a marker in the
+temporary directory, the site in the `.part` name); other files in a shared
+target directory are left alone.
 
 ## Exit codes
 
@@ -412,13 +491,13 @@ alone.
 |---|---|
 | 0 | report written |
 | 1 | no report: not the site user, invalid setting, a report is already running, no hosts, configuration cannot be loaded, error while rendering/writing, cancelled |
-| 2 | report written, but at least one host with an error (see cover page) |
+| 2 | report written, but at least one host with an error (see cover page, or column `error` of the CSV) |
 
 ## Schedules and mail
 
 The base and every profile can have a schedule and a list of recipients. At
-the scheduled time the report is created automatically and sent by mail as a
-PDF attachment, without a cron entry. The model is Checkmk's report
+the scheduled time the report is created automatically and sent by mail with
+its files attached, without a cron entry. The model is Checkmk's report
 scheduler (Ultimate/Pro): the same periods, the same time calculation
 (`cmk.utils.schedule`), the same mail path.
 
@@ -484,13 +563,15 @@ MKP run `omd restart ui-job-scheduler` (or `omd restart`).
   (<profile>)`; without a custom `cover_title` only `Check Parameter Report
   (<profile>)`, without a profile without the brackets. The text names the
   site, the time, the number of hosts and services, the hosts with errors
-  and the file name; the PDF is attached.
+  and the file names; the PDF is attached as it is, the CSV as ZIP
+  (`<name>.csv.zip`, about 1/25 of the size).
 - Invalid `[mail]` settings do not stop the report: the mail is not sent and
   the result reads `mail settings: …`.
 - The limit `max_attachment_mb` (default 10 MB) applies to the fully encoded
-  mail: base64 makes the PDF one third larger, plus 64 kB for headers and
-  text. If the mail is larger than the limit, it is sent without the
-  attachment, with a note on where the report is stored on the server. The
+  mail: base64 makes the attachments one third larger, plus 64 kB for headers
+  and text. With PDF and CSV the sum counts: either both are attached or
+  none. If the mail is larger than the limit, it is sent without
+  attachments, with a note on where the report is stored on the server. The
   default is just below Postfix's default `message_size_limit` (10,240,000
   bytes); for a higher limit raise `message_size_limit` first. If the MTA
   rejects the mail with the attachment, it is retried once without it
@@ -540,6 +621,11 @@ RAM usage of all processes together.
 | **`workers = 2` (default)** | **29.5–30.3 s** | about 355 MB | about 295 MB (157 + 2 × 69) | **about 355 MB** |
 | `workers = 1` | 39.8 s | about 355 MB | about 210 MB (renders in the main process) | about 355 MB |
 | `collect_mode = "inline"` (2 workers) | 33.7 s | – | about 495 MB (356 + 2 × 70) | about 495 MB |
+
+CSV (same setup, 1,000 hosts): about 305,000 rows, 31 MB (`plain`;
+`excel` adds the BOM), written in about 5 s; as ZIP in the mail 1.1 MB. A run
+with `formats = ["csv"]` takes about 23 s (no render processes), with PDF
+and CSV about 5 s more than the PDF alone.
 
 For comparison, `cmk -D` per host: about 2.4 s per host, i.e. about 40 min
 for 1,000 hosts.

@@ -22,6 +22,9 @@ Besides the parameters, every host page lists addresses, tags, labels,
 groups, parents or cluster nodes and data sources. Passwords are never
 printed.
 
+The same parameters can also be written as CSV, one row per parameter, to
+filter them in a spreadsheet or process them with scripts.
+
 ## Features
 
 - Command `cmk-parameter-report` and web pages under *Setup › Maintenance ›
@@ -30,8 +33,10 @@ printed.
 - Host selection by Setup folder, host tag and host label.
 - Base configuration plus profiles (e.g. one per customer) that only contain
   the differences; edited on the web page or as TOML files.
-- Schedules per base/profile and mail with the PDF attached (sendmail, as for
-  Checkmk notifications).
+- CSV export alongside or instead of the PDF, in an Excel dialect
+  (semicolon, BOM) or a plain one for scripts.
+- Schedules per base/profile and mail with the report attached (sendmail, as
+  for Checkmk notifications; the CSV as ZIP).
 - Time-specific parameters with an appendix of the time periods used.
 - PDF and mail texts in English or German, selectable date format; page
   size, columns, fonts and cover page texts are configurable.

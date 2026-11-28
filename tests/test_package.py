@@ -36,6 +36,6 @@ def test_manifest_ships_command_and_gui_loader():
 def test_manifest_metadata():
     manifest = _manifest()
     assert manifest["name"] == "parameter_report"
-    assert manifest["version"] == "0.1.0"
+    assert manifest["version"] == "0.2.0"
     assert manifest["version.min_required"] == "2.5.0"
     assert manifest["version.usable_until"] == "2.6.0"

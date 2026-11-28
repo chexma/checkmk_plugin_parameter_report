@@ -1,10 +1,10 @@
 {'author': 'Andre Eckstein <chexma@gmx.de>',
  'description': 'cmk-parameter-report: PDF (A4 landscape) with all hosts of '
                 'the site and the effective parameters of all services. Values '
-                'changed by rules are highlighted. Settings (with optional '
-                'profiles, schedules and mail) on the web page or in '
-                '~/etc/parameter_report.toml; run as site user: '
-                'cmk-parameter-report [--profile NAME | --config FILE]\n'
+                'changed by rules are highlighted. Optionally the same data as '
+                'CSV. Settings (with optional profiles, schedules and mail) on '
+                'the web page or in ~/etc/parameter_report.toml; run as site '
+                'user: cmk-parameter-report [--profile NAME | --config FILE]\n'
                 '\n'
                 'Uses Checkmk internals (cmk.base), therefore limited to '
                 '2.5.x; after an upgrade test first, then raise '
@@ -41,7 +41,7 @@
            'gui': ['wato/parameter_report.py']},
  'name': 'parameter_report',
  'title': 'Check Parameter Report',
- 'version': '0.1.0',
+ 'version': '0.2.0',
  'version.min_required': '2.5.0',
  'version.packaged': 'cmk-mkp-tool 3.0.0',
  'version.usable_until': '2.6.0'}
