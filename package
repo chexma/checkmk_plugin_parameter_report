@@ -21,6 +21,7 @@
                                   'parameter_report/lib/cli.py',
                                   'parameter_report/lib/collector.py',
                                   'parameter_report/lib/config_file.py',
+                                  'parameter_report/lib/export_csv.py',
                                   'parameter_report/lib/gui_backend.py',
                                   'parameter_report/lib/i18n.py',
                                   'parameter_report/lib/locales/de.toml',
