@@ -343,11 +343,14 @@ def _split(text: str) -> list[str]:
 def request_values(get: Callable[[str], str]) -> dict[str, str]:
     """Form texts from a request; get(name) returns a submitted value or "".
 
-    A multichoice field is one checkbox per choice (NAME_CHOICE): joined with commas.
+    A multichoice field is one checkbox per choice (NAME_CHOICE), joined with commas, plus
+    a hidden NAME_present: without it (a request not from the form) the field is left out.
     """
     values = {}
     for field in FORM_FIELDS:
         if field.kind == "multichoice":
+            if not get(f"{field.name}_present"):
+                continue
             ticked = (c for c in field.choices if get(f"{field.name}_{c}").lower() in TRUE_VALUES)
             values[field.name] = ",".join(ticked)
         else:
@@ -501,6 +504,12 @@ def _selection(settings: Settings) -> str:
     return text
 
 
+def formats_text(settings: Settings) -> str:
+    """E.g. "CSV (excel), PDF"."""
+    names = {"csv": f"CSV ({settings.csv_dialect})", "pdf": "PDF"}
+    return ", ".join(names[fmt] for fmt in settings.formats)
+
+
 def profile_summary(root: Path, profile: str | None) -> list[tuple[str, str]]:
     """What a report of the base or a profile will contain, for the report page."""
     description = profiles.load_profile(root, profile)[1] if profile else ""
@@ -508,6 +517,7 @@ def profile_summary(root: Path, profile: str | None) -> list[tuple[str, str]]:
     rows = [
         ("Description", description),
         ("Hosts", _selection(settings)),
+        ("Formats", formats_text(settings)),
         ("Title", settings.cover_title),
         ("Customer", settings.cover_customer),
         ("Company", settings.cover_company),

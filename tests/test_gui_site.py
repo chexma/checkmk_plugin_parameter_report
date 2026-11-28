@@ -163,18 +163,59 @@ def test_start_download_delete(admin, clean_profiles):
     status = _wait(admin, lambda s: s["state"] in ("done", "failed") and not s["active"])
     assert status["state"] == "done", status
     name = status["report"]
-    run_file = Path(os.environ["OMD_ROOT"]) / "var/parameter_report" / name.replace(".pdf", ".toml")
+    assert status["files"] == ["pdf"]
+    run_file = Path(os.environ["OMD_ROOT"]) / "var/parameter_report" / f"{name}.toml"
     assert 'cover_title = "Site test <review>"' in run_file.read_text()
-    assert name not in before and name in _report_names(admin)
-    pdf = admin.get(DOWNLOAD, params={"name": name}, timeout=60)
+    assert f"{name}.pdf" not in before and f"{name}.pdf" in _report_names(admin)
+    pdf = admin.get(DOWNLOAD, params={"name": f"{name}.pdf"}, timeout=60)
     assert pdf.content.startswith(b"%PDF")
     assert "attachment" in pdf.headers["Content-Disposition"]
     front = PdfReader(io.BytesIO(pdf.content)).pages[0].extract_text()
     assert "Site test <review>" in front and "-first line" in front and "second line" in front
     assert "Site test &lt;review&gt;" in admin.get(PAGE, timeout=60).text  # Title column
     _post(admin, {"_action": "delete", "_delete": "1", "name": name})
-    assert name not in _report_names(admin)
+    assert f"{name}.pdf" not in _report_names(admin)
     assert not run_file.exists()
+
+
+def test_csv_report_download_delete(admin, clean_profiles):
+    _test_profile("c", 'hosts = ["spike-0001", "spike-0002"]\nformats = ["csv"]\n')
+    page = admin.get(CREATE_PAGE, params={"profile": "c"}, timeout=60).text
+    assert "CSV (excel)" in page
+    assert (
+        "Report started." in _post(admin, {"_action": "start", "_start": "1", "profile": "c"}).text
+    )
+    status = _wait(admin, lambda s: s["state"] in ("done", "failed") and not s["active"])
+    assert status["state"] == "done" and status["files"] == ["csv"], status
+    name = status["report"]
+    names = _report_names(admin)
+    assert f"{name}.csv" in names and f"{name}.pdf" not in names
+    assert "Download CSV" in admin.get(PAGE, timeout=60).text
+    response = admin.get(DOWNLOAD, params={"name": f"{name}.csv"}, timeout=60)
+    assert response.headers["Content-Type"].startswith("text/csv")
+    assert "attachment" in response.headers["Content-Disposition"]
+    assert response.content.startswith(b"\xef\xbb\xbfsite;host;folder;")
+    assert b";spike-0002;spike;" in response.content
+    pdf = admin.get(DOWNLOAD, params={"name": f"{name}.pdf"}, timeout=60)
+    assert not pdf.content.startswith(b"%PDF")
+    _post(admin, {"_action": "delete", "_delete": "1", "name": name})
+    assert f"{name}.csv" not in _report_names(admin)
+    assert not list((Path(os.environ["OMD_ROOT"]) / "var/parameter_report").glob(f"{name}.*"))
+
+
+def test_config_page_formats(admin, clean_config):
+    page = admin.get(CONFIG_PAGE, timeout=60).text
+    assert _checkbox(page, "formats_pdf") and not _checkbox(page, "formats_csv")
+    assert 'name="csv_dialect"' in page
+    data = {"_action": "save", "_save": "1", "mtime": "0", "formats_present": "1"}
+    response = _post_config(admin, {**data, "formats_csv": "on", "csv_dialect": "plain"})
+    assert "Configuration saved." in response.text
+    text = CONFIG.read_text()
+    assert 'formats = ["csv"]' in text and 'csv_dialect = "plain"' in text
+    page = admin.get(CONFIG_PAGE, timeout=60).text
+    assert _checkbox(page, "formats_csv") and not _checkbox(page, "formats_pdf")
+    response = _post_config(admin, {**data, "mtime": str(CONFIG.stat().st_mtime_ns)})
+    assert "formats: at least one of csv, pdf" in response.text
 
 
 def test_cancel_running_report(admin, clean_config):

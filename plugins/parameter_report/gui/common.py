@@ -166,6 +166,7 @@ def field_sections(
                 ticked = set(default)
             for choice in field.choices:
                 html.checkbox(f"{name}_{choice}", deflt=choice in ticked, label=choice.upper())
+            html.hidden_field(f"{name}_present", "1")
         elif field.kind == "choice":
             html.dropdown(name, [(c, c) for c in field.choices], deflt=value or str(default))
         elif field.kind == "textarea":

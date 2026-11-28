@@ -91,12 +91,15 @@ def test_display_value_formats():
 
 
 def test_request_values_joins_ticked_choices():
-    sent = {"formats_csv": "on", "formats_pdf": "", "hosts": "a, b"}
+    assert "formats" not in gui_backend.request_values(lambda name: "")
+    sent = {"formats_present": "1", "formats_csv": "on", "formats_pdf": "", "hosts": "a, b"}
     values = gui_backend.request_values(lambda name: sent.get(name, ""))
     assert values["formats"] == "csv"
     assert values["hosts"] == "a, b"
     sent["formats_pdf"] = "on"
     assert gui_backend.request_values(lambda name: sent.get(name, ""))["formats"] == "csv,pdf"
+    sent["formats_csv"] = sent["formats_pdf"] = ""
+    assert gui_backend.request_values(lambda name: sent.get(name, ""))["formats"] == ""
 
 
 def test_form_values_to_cli_formats():
@@ -849,8 +852,15 @@ def test_profile_summary(root):
     assert summary["Hosts"] == "folders: linux"
     assert summary["Customer"] == "K AG" and summary["Company"] == "ACME"
     assert summary["Schedule"] == "daily, 06:00" and summary["Mail to"] == "k@b.de"
+    assert summary["Formats"] == "PDF"
     base = dict(gui_backend.profile_summary(root, None))
     assert base["Hosts"] == "all hosts" and "Schedule" not in base
+
+
+def test_formats_text():
+    assert gui_backend.formats_text(Settings()) == "PDF"
+    both = Settings(formats=("csv", "pdf"), csv_dialect="plain")
+    assert gui_backend.formats_text(both) == "CSV (plain), PDF"
 
 
 def test_profile_summary_of_a_broken_profile(root):

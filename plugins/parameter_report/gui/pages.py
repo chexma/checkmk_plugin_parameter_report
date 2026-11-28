@@ -99,6 +99,7 @@ STATE_CLASS = {
     "": "pr_idle",
     "starting": "pr_warn",
     "collecting": "pr_warn",
+    "exporting": "pr_warn",
     "rendering": "pr_warn",
     "merging": "pr_warn",
     "done": "pr_ok",
@@ -173,7 +174,8 @@ def _render_status(summary: dict[str, object], existing: set[str]) -> None:
     html.close_div()
     html.close_div()
     if summary["report"] in existing:  # not after the report was deleted
-        html.buttonlink(_download_url(str(summary["report"])), "Download PDF")
+        for fmt in summary["files"]:  # type: ignore[attr-defined]
+            html.buttonlink(_download_url(f"{summary['report']}.{fmt}"), f"Download {fmt.upper()}")
     if summary["active"]:
         with html.form_context(
             "parameter_report_cancel",
@@ -263,7 +265,8 @@ def _details(report: backend.ReportInfo) -> None:
     ]
     if report.mail:
         rows.append(("Mail", _mail_text(report)))
-    rows.append(("File", report.name))
+    files = (f"{report.name}.{fmt} ({backend.format_size(size)})" for fmt, size in report.files)
+    rows.append(("Files", ", ".join(files)))
     html.open_div(class_="pr_details")
     html.write_html(HTML.without_escaping("<dl>"))
     for label, value in rows:
@@ -321,7 +324,8 @@ def _report_row(index: int, report: backend.ReportInfo, latest: bool) -> None:
     html.close_div()
 
     html.open_div(class_="pr_cell pr_actions", role="cell")
-    html.buttonlink(_download_url(report.name), "Download")
+    for fmt, _size in report.files:
+        html.buttonlink(_download_url(f"{report.name}.{fmt}"), f"Download {fmt.upper()}")
     with html.form_context(
         f"parameter_report_delete_{index}",
         method="POST",
@@ -406,7 +410,10 @@ class ParameterReportDownload(Page):
             response.status_code = 404
             response.set_data(b"Report not found")
             return None
-        response.set_content_type("application/pdf")
+        if path.suffix == ".csv":
+            response.set_content_type("text/csv; charset=utf-8")
+        else:
+            response.set_content_type("application/pdf")
         response.set_content_disposition(ContentDispositionType.ATTACHMENT, path.name)
         response.set_data(path.read_bytes())
         return None
