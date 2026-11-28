@@ -15,6 +15,7 @@ from cmk_addons.plugins.parameter_report.lib.model import (
     is_always_active,
     only_differences,
     only_rule_values,
+    setup_folder,
     time_period_from_spec,
     undefined_time_period,
     used_timeperiods,
@@ -274,3 +275,21 @@ def test_day_groups():
         ("saturday", "sunday", (("00:00", "24:00"),)),
     )
     assert day_groups(()) == ()
+
+
+@pytest.mark.parametrize(
+    "path, folder",
+    [
+        ("/wato/linux/web/", "linux/web"),
+        ("/wato/spike/", "spike"),
+        ("/wato/", ""),
+        ("/etc/check_mk/conf.d/x.mk", ""),
+        ("", ""),
+    ],
+)
+def test_setup_folder(path, folder):
+    assert setup_folder(path) == folder
+
+
+def test_host_report_folder_defaults_to_empty():
+    assert HostReport("h").folder == ""

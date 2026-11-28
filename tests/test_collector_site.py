@@ -63,6 +63,7 @@ def test_host_data(result):
     assert host.datasources == ("Datasource program",)
     assert host.hostgroups == ("check_mk",)
     assert host.contactgroups == ("all",)
+    assert host.folder == "spike"
     assert host.label_sources.get("cmk/site") == "discovered"
     assert len(host.services) == 50
     assert all(not s.timespecific for s in host.services)

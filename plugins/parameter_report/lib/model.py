@@ -69,6 +69,7 @@ class HostReport:
     contactgroups: tuple[str, ...] = ()
     agent_mode: str = ""
     datasources: tuple[str, ...] = ()
+    folder: str = ""  # Setup folder, e.g. "linux/web"; "" for the main folder or outside Setup
     services: tuple[ServiceReport, ...] = ()
     # Set when collecting the data of this host failed
     error: str | None = None
@@ -284,6 +285,13 @@ def used_timeperiods(
                 todo.append(name)
     used = (by_name[name] for name in wanted if name in by_name)
     return tuple(sorted(used, key=lambda p: p.label.lower()))
+
+
+def setup_folder(path: str) -> str:
+    """Setup folder of a Checkmk host path: '/wato/linux/web/' -> 'linux/web'."""
+    if not path.startswith("/wato/"):
+        return ""
+    return path.removeprefix("/wato/").strip("/")
 
 
 def host_matches(

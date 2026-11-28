@@ -32,6 +32,7 @@ from .model import (
     TimePeriod,
     classify_params,
     host_matches,
+    setup_folder,
     time_period_from_spec,
     undefined_time_period,
 )
@@ -174,6 +175,7 @@ def _host_report(
         contactgroups=tuple(cache.contactgroups(host)),
         agent_mode=_agent_mode(cache.computed_datasources(host)),
         datasources=_datasources(host, cache),
+        folder=setup_folder(cache.host_path(host)),
         services=tuple(services),
     )
 
