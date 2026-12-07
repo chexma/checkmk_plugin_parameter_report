@@ -19,3 +19,27 @@ set +u
 source "$OMD_ROOT/.profile"
 set -u
 echo 'cmkadmin' | cmk-passwd -i cmkadmin
+
+# Checkmk 3.0 (Ultimate/Pro) asks admins on every page how the site is
+# licensed until someone chooses; a development site runs as trial. Nothing
+# to do on versions without this selection.
+python3 - <<'PY'
+from datetime import datetime, timezone
+
+try:
+    from cmk.licensing.nonfree.trial_mode_selection import (
+        TrialSelectionState,
+        load_selection,
+        save_selection,
+    )
+except ImportError:
+    raise SystemExit(0)
+import cmk.utils.paths
+
+if load_selection(cmk.utils.paths.omd_root) is None:
+    save_selection(
+        cmk.utils.paths.omd_root,
+        TrialSelectionState(selected_by="cmkadmin", selected_at=datetime.now(timezone.utc)),
+    )
+    print("licensing: trial mode selected")
+PY

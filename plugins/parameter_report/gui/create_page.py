@@ -7,21 +7,17 @@ from pathlib import Path
 from cmk.gui import forms
 from cmk.gui.breadcrumb import make_simple_page_breadcrumb
 from cmk.gui.exceptions import HTTPRedirect
-from cmk.gui.htmllib.header import make_header
 from cmk.gui.htmllib.html import html
 from cmk.gui.http import request
 from cmk.gui.logged_in import user
 from cmk.gui.main_menu import main_menu_registry
 from cmk.gui.pages import Page, PageContext, PageResult
-from cmk.gui.utils.csrf_token import check_csrf_token
-from cmk.gui.utils.html import HTML
-from cmk.gui.utils.transaction_manager import transactions
-from cmk.gui.utils.urls import makeuri_contextless
 
 from ..lib import gui_backend as backend
 from ..lib import profiles
 from ..lib.settings import SettingsError
-from .common import CSS, PERMISSION, plain, root
+from .common import CSS, PERMISSION, plain, root, script_tag
+from .compat import HTML, check_csrf_token, check_transaction, makeuri_contextless, page_header
 from .config_page import CONFIG_PAGE
 
 TITLE = "Create report"
@@ -68,7 +64,7 @@ def _render_form(run_profile: str | None, base: Path, active: bool) -> None:
             "profile",
             choices,
             deflt=run_profile or "",
-            onchange=f"location.href='{CREATE_PAGE}?profile='+encodeURIComponent(this.value)",
+            **{"data-pr-href": f"{CREATE_PAGE}?profile="},  # parameter_report.js
         )
         edit = makeuri_contextless(request, [("profile", run_profile or "")], CONFIG_PAGE)
         html.a("Edit", href=edit, class_="pr_hint")
@@ -105,7 +101,7 @@ class ParameterReportCreatePage(Page):
         user.need_permission(PERMISSION)
         base = root()
         error = None
-        if request.var("_action") == "start" and transactions.check_transaction():
+        if request.var("_action") == "start" and check_transaction():
             check_csrf_token()
             try:
                 _start(base)
@@ -116,7 +112,7 @@ class ParameterReportCreatePage(Page):
                     makeuri_contextless(request, [("_message", "started")], REPORT_PAGE)
                 )
         breadcrumb = make_simple_page_breadcrumb(main_menu_registry.menu_setup(), TITLE)
-        make_header(html, TITLE, breadcrumb)
+        page_header(ctx, TITLE, breadcrumb)
         html.write_html(HTML.without_escaping(f"<style>{CSS}</style>"))
         if error:
             html.show_error(plain(error))
@@ -130,5 +126,6 @@ class ParameterReportCreatePage(Page):
             html.show_warning(plain(f"Configuration file: {config_error}"))
         active = bool(backend.status_summary(backend.read_status(base))["active"])
         _render_form(run_profile, base, active)
+        script_tag()
         html.footer()
         return None

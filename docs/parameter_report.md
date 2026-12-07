@@ -704,7 +704,8 @@ are considerably shorter.
 ## Development
 
 - Code: `plugins/parameter_report/lib/` (only `collector.py` uses Checkmk
-  internals; the web pages in `gui/` use `cmk.gui`)
+  internals; the web pages in `gui/` use `cmk.gui`, moved names via
+  `gui/compat.py`; their JavaScript is `gui/parameter_report.js`)
 - Environment and CI: see *Development* in the README (devcontainers for
   Checkmk 2.5 and 3.0)
 - Test hosts: `tests/fixtures/create_test_hosts.sh` (1,000 hosts in the

@@ -8,21 +8,36 @@ the versions in TESTED_VERSIONS. Unlike `cmk -D` it builds no data sources
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
 import cmk.ccc.version as cmk_version
 import cmk.utils.paths
-from cmk.base.app import make_app
-from cmk.base.modes.check_mk import (
-    BundledHostRulesetMatcher,
-    config,
-    load_checks,
-    load_config,
-    make_final_service_name_config,
-)
 from cmk.utils.timeperiod import get_all_timeperiods, is_builtin_timeperiod
+
+try:  # Checkmk 3.0: the `cmk -D` code moved to cmk.plugins.checkmk.cli
+    from cmk.base import config
+    from cmk.base.configlib.servicename import make_final_service_name_config
+    from cmk.plugins.checkmk.cli.handlers.agent_based import load_checks
+    from cmk.ruleset_matcher.matcher import BundledHostRulesetMatcher
+
+    load_config: Callable[..., Any] = config.load
+    CMK3 = True
+except ImportError:  # Checkmk 2.5
+    from cmk.base.app import make_app
+    from cmk.base.modes.check_mk import (  # type: ignore[no-redef]
+        BundledHostRulesetMatcher,
+        config,
+        load_checks,
+        load_config,
+        make_final_service_name_config,
+    )
+
+    CMK3 = False
 
 from .model import (
     CollectResult,
@@ -39,6 +54,78 @@ from .model import (
 
 TESTED_VERSIONS = frozenset({"2.5.0p15"})
 
+# Every Checkmk function the collector relies on (tests/test_checkmk_imports.py)
+INTERNALS: Mapping[str, Callable[..., Any]] = {
+    "load_checks": load_checks,
+    "load_config": load_config,
+    "make_final_service_name_config": make_final_service_name_config,
+    "BundledHostRulesetMatcher": BundledHostRulesetMatcher,
+    "EnforcedServicesTable": config.EnforcedServicesTable,
+    "get_all_timeperiods": get_all_timeperiods,
+    "is_builtin_timeperiod": is_builtin_timeperiod,
+}
+
+
+@dataclass(frozen=True)
+class _Loaded:
+    plugins: Any
+    cache: Any  # ConfigCache
+    loaded_config: Any
+    hosts_config: Any
+    host_tags: Any  # .tags(host)
+    groups: Any  # .hostgroups(host), .contactgroups(host), .servicegroups_of_service(...)
+
+
+def _load(edition: Any) -> _Loaded:
+    """Check plugins and the configuration, as `cmk -D` loads them."""
+    if CMK3:
+        plugins = load_checks(debug=False)
+        result = load_config(validate_hosts=True, omd_root=cmk.utils.paths.omd_root, debug=False)
+        cache = result.config_cache
+        # 3.0 moved the group accessors from ConfigCache to CoreObjectsConfig
+        groups = config.CoreObjectsConfig(
+            result.loaded_config, cache.ruleset_matcher, cache.label_manager
+        )
+        return _Loaded(
+            plugins, cache, result.loaded_config, result.hosts_config, result.host_tags, groups
+        )
+    app = make_app(edition)
+    plugins = load_checks()
+    loaded = load_config(plugins, app.get_builtin_host_labels)
+    cache = loaded.config_cache
+    return _Loaded(plugins, cache, loaded.loaded_config, cache.hosts_config, cache.host_tags, cache)
+
+
+def _host_path(loaded: _Loaded, host: Any) -> str:
+    """Setup folder file of a host, e.g. "/wato/linux/web/" (3.0: in hosts_config)."""
+    paths = getattr(loaded.hosts_config, "host_paths", None)
+    if paths is not None:
+        return str(paths.get(host, ""))
+    return str(loaded.cache.host_path(host))
+
+
+def _nodes(loaded: _Loaded, host: Any) -> Sequence[Any]:
+    """Nodes of a cluster (2.5: ConfigCache.nodes, 3.0: hosts_config.clusters)."""
+    if CMK3:
+        return loaded.hosts_config.clusters.get(host, ())
+    return loaded.cache.nodes(host)
+
+
+def _evaluate(params: Any, is_active: Callable[[str], bool]) -> Mapping[str, object]:
+    """Effective parameters for the given time period state (3.0 wants debug)."""
+    if CMK3:
+        return params.evaluate(is_active, debug=False)
+    return params.evaluate(is_active)
+
+
+def _processed_hosts(cache: Any, hosts: set[Any]) -> contextlib.AbstractContextManager[object]:
+    """Limit rule matching to these hosts (3.0: a context manager, 2.5: a setter)."""
+    optimizer = cache.ruleset_matcher.ruleset_optimizer
+    if hasattr(optimizer, "processed_hosts"):
+        return optimizer.processed_hosts(hosts)
+    optimizer.set_all_processed_hosts(hosts)
+    return contextlib.nullcontext()
+
 
 def collect(
     host_names: Sequence[str] | None = None,
@@ -48,16 +135,14 @@ def collect(
 ) -> CollectResult:
     start = time.perf_counter()
     edition = cmk_version.edition(cmk.utils.paths.omd_root)
-    app = make_app(edition)
-    plugins = load_checks()
-    loaded = load_config(plugins, app.get_builtin_host_labels)
-    cache, loaded_config = loaded.config_cache, loaded.loaded_config
+    loaded = _load(edition)
+    cache, loaded_config = loaded.cache, loaded.loaded_config
     periods = {
         str(name): time_period_from_spec(str(name), spec, is_builtin_timeperiod(name))
         for name, spec in get_all_timeperiods(loaded_config.timeperiods).items()
     }
     referenced: set[str] = set()
-    hosts_config = cache.hosts_config
+    hosts_config = loaded.hosts_config
 
     known = {
         str(h): h
@@ -70,8 +155,8 @@ def collect(
             name: h
             for name, h in known.items()
             if host_matches(
-                cache.host_path(h),
-                {str(k): str(v) for k, v in cache.host_tags.tags(h).items()},
+                _host_path(loaded, h),
+                {str(k): str(v) for k, v in loaded.host_tags.tags(h).items()},
                 {str(k): str(v) for k, v in labels_of(h).items()},
                 folders,
                 host_tags,
@@ -82,8 +167,14 @@ def collect(
     selected = [known[name] for name in wanted if name in known]
     unknown = tuple(name for name in wanted if name not in known)
 
-    # Same preparation as `cmk -D` (cmk.base.modes.check_mk.mode_dump_hosts)
-    cache.ruleset_matcher.ruleset_optimizer.set_all_processed_hosts(set(selected))
+    # Same preparation as `cmk -D` (2.5: cmk.base.modes.check_mk.mode_dump_hosts,
+    # 3.0: cmk.plugins.checkmk.cli.handlers.dump._dump_hosts)
+    with _processed_hosts(cache, set(selected)):
+        return _collect_hosts(start, edition, selected, unknown, loaded, periods, referenced)
+
+
+def _collect_hosts(start, edition, selected, unknown, loaded, periods, referenced) -> CollectResult:
+    plugins, cache, loaded_config = loaded.plugins, loaded.cache, loaded.loaded_config
     service_names = cache.make_passive_service_name_config(
         make_final_service_name_config(loaded_config, cache.ruleset_matcher)
     )
@@ -114,6 +205,7 @@ def collect(
                     configurer,
                     periods,
                     referenced,
+                    loaded,
                 )
             )
         except Exception as exc:  # one broken host must not stop the report
@@ -139,10 +231,19 @@ def collect(
 
 
 def _host_report(
-    host, cache, loaded_config, plugins, service_names, enforced, configurer, periods, referenced
+    host,
+    cache,
+    loaded_config,
+    plugins,
+    service_names,
+    enforced,
+    configurer,
+    periods,
+    referenced,
+    loaded,
 ):
     labels = cache.label_manager
-    is_cluster = host in cache.hosts_config.clusters
+    is_cluster = host in loaded.hosts_config.clusters
     table = cache.check_table(host, plugins.check_plugins, configurer, service_names, enforced)
     services = []
     for svc in sorted(table.values(), key=lambda s: s.description):
@@ -157,7 +258,7 @@ def _host_report(
                     svc.parameters, defaults, svc.discovered_parameters, periods, referenced
                 ),
                 servicegroups=tuple(
-                    cache.servicegroups_of_service(host, svc.description, svc.labels)
+                    loaded.groups.servicegroups_of_service(host, svc.description, svc.labels)
                 ),
                 labels=dict(svc.labels),
                 enforced=svc.is_enforced,
@@ -167,15 +268,17 @@ def _host_report(
         name=str(host),
         is_cluster=is_cluster,
         addresses=_addresses(host, loaded_config),
-        parents=tuple(str(h) for h in (cache.nodes(host) if is_cluster else cache.parents(host))),
-        tags={str(k): str(v) for k, v in cache.host_tags.tags(host).items()},
+        parents=tuple(
+            str(h) for h in (_nodes(loaded, host) if is_cluster else cache.parents(host))
+        ),
+        tags={str(k): str(v) for k, v in loaded.host_tags.tags(host).items()},
         labels={str(k): str(v) for k, v in labels.labels_of_host(host).items()},
         label_sources={str(k): str(v) for k, v in labels.label_sources_of_host(host).items()},
-        hostgroups=tuple(cache.hostgroups(host)),
-        contactgroups=tuple(cache.contactgroups(host)),
+        hostgroups=tuple(loaded.groups.hostgroups(host)),
+        contactgroups=tuple(loaded.groups.contactgroups(host)),
         agent_mode=_agent_mode(cache.computed_datasources(host)),
         datasources=_datasources(host, cache),
-        folder=setup_folder(cache.host_path(host)),
+        folder=setup_folder(_host_path(loaded, host)),
         services=tuple(services),
     )
 
@@ -195,7 +298,7 @@ def _param_sets(
     names = {str(name) for entry in params.entries for name, _values in entry.timeperiod_values}
     referenced.update(names)
     always = sorted(name for name in names if name in periods and periods[name].always)
-    standard = params.evaluate(lambda tp: tp in always)
+    standard = _evaluate(params, lambda tp: tp in always)
     sets = [
         ParamSet(
             None,
@@ -204,7 +307,7 @@ def _param_sets(
         )
     ]
     for name in sorted(names - set(always)):
-        effective = params.evaluate(lambda tp, current=name: tp == current or tp in always)
+        effective = _evaluate(params, lambda tp, current=name: tp == current or tp in always)
         alias = periods[name].alias if name in periods else name
         sets.append(ParamSet(name, classify_params(effective, defaults, discovered), alias=alias))
     return tuple(sets)

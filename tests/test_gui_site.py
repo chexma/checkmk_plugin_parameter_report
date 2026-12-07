@@ -591,3 +591,40 @@ def test_summary_is_escaped(admin, clean_profiles):
     _test_profile("e", f'description = "{evil.replace(chr(34), chr(92) + chr(34))}"\n')
     page = admin.get(CREATE_PAGE, params={"profile": "e"}, timeout=60).text
     assert '<a href="https://evil.example' not in page and "&lt;a href=" in page
+
+
+SCRIPT = BASE + "parameter_report_js.py"
+# JavaScript the pages used to write inline; it lives in parameter_report.js now
+OWN_INLINE_JS = ("confirm(", "encodeURIComponent", "classList.toggle", "fetch(", "addEventListener")
+
+
+def test_script_is_served(admin):
+    response = admin.get(SCRIPT, timeout=60)
+    assert response.status_code == 200
+    assert response.headers["Content-Type"].startswith("text/javascript")
+    for hook in ("_pr_confirm", "pr_toggle", "data-pr-href", "pr_poll", "pr_more"):
+        assert hook in response.text, hook
+
+
+def test_script_needs_the_permission(guest):
+    assert "_pr_confirm" not in guest.get(SCRIPT, timeout=60).text
+
+
+def test_pages_without_inline_javascript(admin, clean_profiles):
+    """Checkmk 3.0 refuses inline event handlers (its HTML generator raises), and its
+    target policy forbids inline scripts: the pages load parameter_report.js instead."""
+    _test_profile("k", 'hosts = ["spike-0001"]\n')
+    pages = {
+        "report": admin.get(PAGE, timeout=60).text,
+        "create": admin.get(CREATE_PAGE, timeout=60).text,
+        "config": admin.get(CONFIG_PAGE, timeout=60).text,
+    }
+    for name, page in pages.items():
+        content = page.split('id="main_page_content"', 1)[1]  # not Checkmk's own menus
+        assert [js for js in OWN_INLINE_JS if js in content] == [], name
+        assert '<script src="parameter_report_js.py" defer></script>' in page, name
+    config = pages["config"]
+    assert re.search(r'name="_pr_confirm"[^>]*value="Delete this profile\?"', config) or re.search(
+        r'value="Delete this profile\?"[^>]*name="_pr_confirm"', config
+    )
+    assert 'data-pr-href="parameter_report_create.py?profile="' in pages["create"]

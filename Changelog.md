@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.0] - 2026-12-07
+
+- Prepared for Checkmk 3.0: the same code runs on 2.5 and on the 3.0 daily
+  build (all tests pass on both). The MKP stays limited to 2.5
+  (`version.usable_until` 2.6.0) until it is tested against the final 3.0.
+- Collector: loads the configuration the way `cmk -D` does on each version
+  (3.0 moved it to `cmk.plugins.checkmk.cli`, group accessors to
+  `CoreObjectsConfig`).
+- Web pages: moved GUI helpers are imported from one place
+  (`gui/compat.py`). All JavaScript is in `gui/parameter_report.js`, served
+  as a file (`parameter_report_js.py`); the pages contain no inline event
+  handlers (refused by 3.0) and no inline scripts.
+- New test `tests/test_checkmk_imports.py`: every module and Checkmk function
+  the plugin uses must import, also without test hosts (GitHub Actions).
+
 ## [0.3.1] - 2026-12-07
 
 - A mail sent without attachment now says why: the report page shows

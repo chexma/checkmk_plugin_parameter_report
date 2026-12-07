@@ -8,11 +8,10 @@ from pathlib import Path
 
 from cmk.gui import forms
 from cmk.gui.htmllib.html import html
-from cmk.gui.utils.escaping import escape
-from cmk.gui.utils.html import HTML
 
 from ..lib import gui_backend as backend
 from ..lib.settings import Settings
+from .compat import HTML, escape
 
 PERMISSION = "parameter_report.use"
 
@@ -175,7 +174,7 @@ def field_sections(
         else:
             placeholder = backend.display_value(defaults, field.name)
             size = 10 if field.kind in ("int", "float") else 50
-            html.text_input(name, value, size=size, placeholder=placeholder)
+            html.text_input(varname=name, default_value=value, size=size, placeholder=placeholder)
         if field.help:
             html.span(field.help, class_="pr_hint")
     forms.end()
@@ -193,21 +192,20 @@ GROUPS = (
 
 STATE_LABELS = {"ok": "OK", "warn": "WARN", "crit": "CRIT", "unknown": "UNKN", "pending": "RUN"}
 
-# One More menu open at a time; a click elsewhere or Escape closes it. The menu takes the
-# page background (the themes have no CSS variable for it).
-MORE_JS = """
-document.querySelectorAll(".pr_list").forEach(t =>
-  t.style.setProperty("--pr-surface", getComputedStyle(document.body).backgroundColor));
-document.addEventListener("click", e => {
-  document.querySelectorAll("details.pr_more[open]").forEach(d => {
-    if (!d.contains(e.target)) d.open = false;
-  });
-});
-document.addEventListener("keydown", e => {
-  if (e.key === "Escape")
-    document.querySelectorAll("details.pr_more[open]").forEach(d => d.open = false);
-});
-"""
+# Behaviour of the pages (confirmations, toggles, polling, More menus): one script
+# file served by parameter_report_js.py, no inline JavaScript (Checkmk 3.0 refuses
+# inline event handlers).
+SCRIPT_FILE = Path(__file__).with_name("parameter_report.js")
+SCRIPT_PAGE = "parameter_report_js.py"
+
+
+def script_tag() -> None:
+    html.write_html(HTML.without_escaping(f'<script src="{SCRIPT_PAGE}" defer></script>'))
+
+
+def confirm_field(question: str) -> None:
+    """Inside a form: the browser asks question before sending it (parameter_report.js)."""
+    html.hidden_field("_pr_confirm", question)
 
 
 def state_result(state: str, text: str, title: str = "") -> None:

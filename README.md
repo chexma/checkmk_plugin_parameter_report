@@ -101,8 +101,12 @@ The development environment is a devcontainer with a Checkmk site, based on
 
 VS Code offers both on *Reopen in Container*. `.devcontainer/ci.sh` runs
 lint, tests and validation; GitHub Actions runs it for both versions, a
-failure on 3.0 does not fail the workflow. The MKP (`package`) targets
-Checkmk 2.5; the plugin does not run on 3.0 yet.
+failure on 3.0 does not fail the workflow. The code runs on both versions;
+the MKP (`package`) stays limited to 2.5 until it is tested against the
+final 3.0. Version differences are confined to `lib/collector.py` (loading
+the configuration) and `gui/compat.py` (moved GUI helpers);
+`tests/test_checkmk_imports.py` fails when a Checkmk version lacks a module
+or function the plugin uses.
 
 ## License
 

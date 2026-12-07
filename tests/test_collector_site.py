@@ -29,9 +29,14 @@ def test_hosts_in_requested_order_and_unknown_reported(result):
 
 def test_meta_data(result):
     assert result.site == "cmk"
-    assert result.version == "2.5.0p15"
+    import cmk.ccc.version as cmk_version
+    from cmk_addons.plugins.parameter_report.lib import collector
+
+    assert result.version == cmk_version.__version__
     assert result.edition == "ultimate"
-    assert result.untested_version is False
+    assert result.untested_version is (result.version not in collector.TESTED_VERSIONS)
+    if result.version.startswith("2.5."):  # the release target must be a tested version
+        assert result.untested_version is False
     assert set(result.timings) == {"load_config", "collect"}
 
 

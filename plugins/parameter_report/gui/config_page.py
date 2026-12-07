@@ -10,16 +10,11 @@ from pathlib import Path
 from cmk.gui import forms
 from cmk.gui.breadcrumb import make_simple_page_breadcrumb
 from cmk.gui.exceptions import HTTPRedirect
-from cmk.gui.htmllib.header import make_header
 from cmk.gui.htmllib.html import html
 from cmk.gui.http import request
 from cmk.gui.logged_in import user
 from cmk.gui.main_menu import main_menu_registry
 from cmk.gui.pages import Page, PageContext, PageResult
-from cmk.gui.utils.csrf_token import check_csrf_token
-from cmk.gui.utils.html import HTML
-from cmk.gui.utils.transaction_manager import transactions
-from cmk.gui.utils.urls import makeuri_contextless
 
 from ..lib import gui_backend as backend
 from ..lib import mailer, profiles
@@ -29,15 +24,17 @@ from ..lib.settings import SettingsError
 from .common import (
     CSS,
     GROUPS,
-    MORE_JS,
     PERMISSION,
     close_more_menu,
+    confirm_field,
     field_sections,
     open_more_menu,
     plain,
     root,
+    script_tag,
     state_result,
 )
+from .compat import HTML, check_csrf_token, check_transaction, makeuri_contextless, page_header
 
 TITLE = "Check Parameter Report configuration"
 CONFIG_PAGE = "parameter_report_config.py"
@@ -232,18 +229,15 @@ def _more_menu(index: str, name: str) -> None:
     with html.form_context(f"pr_profile_{index}", method="POST"):
         html.hidden_field("_action", "profile")
         html.hidden_field("profile", name)
-        html.text_input("name", "", size=18, placeholder="new name")
+        html.text_input(varname="name", default_value="", size=18, placeholder="new name")
         html.open_div(class_="pr_menu_buttons")
         html.button("_copy", "Copy")
         html.button("_rename", "Rename")
         html.close_div()
         html.div("Cron jobs using the old name will fail.", class_="pr_sub")
         html.hidden_fields()
-    with html.form_context(
-        f"pr_profile_delete_{index}",
-        method="POST",
-        onsubmit="return confirm('Delete this profile?');",
-    ):
+    with html.form_context(f"pr_profile_delete_{index}", method="POST"):
+        confirm_field("Delete this profile?")
         html.hidden_field("_action", "profile")
         html.hidden_field("profile", name)
         html.button("_delete", "Delete profile", cssclass="pr_danger")
@@ -280,12 +274,12 @@ def _render_table(base: Path, selected: str | None) -> None:
     html.open_div(class_="pr_row pr_child pr_new", role="row")
     with html.form_context("pr_profile_new", method="POST"):
         html.hidden_field("_action", "profile")
-        html.text_input("name", "", size=20, placeholder="profile name")
+        html.text_input(varname="name", default_value="", size=20, placeholder="profile name")
         html.button("_new", "New profile")
         html.hidden_fields()
     html.close_div()
     html.close_div()
-    html.javascript(MORE_JS)
+    script_tag()
 
 
 def _render_form(base: Path, selected: str | None) -> None:
@@ -309,7 +303,7 @@ def _render_form(base: Path, selected: str | None) -> None:
         if selected:
             forms.header("Profile", isopen=True)
             forms.section("Description")
-            html.text_input("description", form.description, size=50)
+            html.text_input(varname="description", default_value=form.description, size=50)
             forms.end()
         for title, group in GROUPS:
             if group != "run":
@@ -369,12 +363,14 @@ def _schedule_sections(base: Path, form: backend.ConfigForm, selected: str | Non
         deflt=sched.get("period") or "day",
     )
     forms.section("Day")
-    html.text_input("sched_day", sched.get("day", ""), size=5)
+    html.text_input(varname="sched_day", default_value=sched.get("day", ""), size=5)
     html.span("Weekly: 0 = Monday \u2026 6 = Sunday. Monthly: 1..28.", class_="pr_hint")
     forms.section("Time")
-    html.text_input("sched_time", sched.get("time", ""), size=8, placeholder="06:00")
+    html.text_input(
+        varname="sched_time", default_value=sched.get("time", ""), size=8, placeholder="06:00"
+    )
     forms.section("Recipients")
-    html.text_input("sched_recipients", sched.get("recipients", ""), size=60)
+    html.text_input(varname="sched_recipients", default_value=sched.get("recipients", ""), size=60)
     html.span(
         "Separated by commas. Not inherited from the base configuration. "
         "Without recipients reports are created without mail.",
@@ -401,12 +397,15 @@ def _schedule_sections(base: Path, form: backend.ConfigForm, selected: str | Non
         except Exception:
             sender_hint = ""
         html.text_input(
-            "mail_sender", form.mail.get("sender", ""), size=40, placeholder=sender_hint
+            varname="mail_sender",
+            default_value=form.mail.get("sender", ""),
+            size=40,
+            placeholder=sender_hint,
         )
         forms.section("Maximum attachment size (MB)")
         html.text_input(
-            "mail_max_attachment_mb",
-            form.mail.get("max_attachment_mb", ""),
+            varname="mail_max_attachment_mb",
+            default_value=form.mail.get("max_attachment_mb", ""),
             size=6,
             placeholder=str(sc.MailSettings.max_attachment_mb),
         )
@@ -418,7 +417,7 @@ class ParameterReportConfigPage(Page):
         user.need_permission(PERMISSION)
         base = root()
         error = None
-        if request.has_var("_action") and transactions.check_transaction():
+        if request.has_var("_action") and check_transaction():
             check_csrf_token()
             try:
                 message, extra = _handle_action(request.get_str_input_mandatory("_action"), base)
@@ -436,7 +435,7 @@ class ParameterReportConfigPage(Page):
                 )
         selected, select_error = _selected(base)
         breadcrumb = make_simple_page_breadcrumb(main_menu_registry.menu_setup(), TITLE)
-        make_header(html, TITLE, breadcrumb)
+        page_header(ctx, TITLE, breadcrumb)
         html.write_html(HTML.without_escaping(f"<style>{CSS}</style>"))
         if message := MESSAGES.get(request.get_str_input("_message") or ""):
             html.show_message(message)

@@ -17,7 +17,6 @@ from pathlib import Path
 
 from cmk.gui.breadcrumb import make_simple_page_breadcrumb
 from cmk.gui.exceptions import HTTPRedirect
-from cmk.gui.htmllib.header import make_header
 from cmk.gui.htmllib.html import html
 from cmk.gui.http import ContentDispositionType, request, response
 from cmk.gui.logged_in import user
@@ -29,19 +28,32 @@ from cmk.gui.permissions import (
     permission_registry,
     permission_section_registry,
 )
-from cmk.gui.type_defs import IconNames, StaticIcon
-from cmk.gui.utils.csrf_token import check_csrf_token
-from cmk.gui.utils.escaping import escape
-from cmk.gui.utils.html import HTML
-from cmk.gui.utils.transaction_manager import transactions
-from cmk.gui.utils.urls import makeuri_contextless
 from cmk.gui.wato._main_module_topics import MainModuleTopicMaintenance
 from cmk.gui.watolib.main_menu import ABCMainModule, MainModuleTopic, main_module_registry
 
 from ..lib import gui_backend as backend
 from ..lib import schedules
 from ..lib.settings import SettingsError
-from .common import CSS, PERMISSION, plain, root, state_result
+from .common import (
+    CSS,
+    PERMISSION,
+    SCRIPT_FILE,
+    confirm_field,
+    plain,
+    root,
+    script_tag,
+    state_result,
+)
+from .compat import (
+    HTML,
+    IconNames,
+    StaticIcon,
+    check_csrf_token,
+    check_transaction,
+    escape,
+    makeuri_contextless,
+    page_header,
+)
 from .config_page import CONFIG_PAGE, ParameterReportConfigPage
 from .create_page import CREATE_PAGE, ParameterReportCreatePage
 
@@ -57,28 +69,6 @@ TITLE = "Check Parameter Report"
 CRON_NAME = "parameter_report_schedules"
 PAGE = "parameter_report.py"
 
-POLL_JS = """
-(function () {
-  if (!%(active)s) { return; }
-  function poll() {
-    fetch("ajax_parameter_report_status.py", {credentials: "same-origin"})
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        var s = data.result;
-        if (!s || typeof s !== "object") { setTimeout(poll, 3000); return; }
-        document.getElementById("pr_title").textContent = s.title;
-        document.getElementById("pr_progress").textContent = s.progress;
-        document.getElementById("pr_bar").style.width = (s.percent || 0) + "%%";
-        document.getElementById("pr_track").style.display = s.percent === null ? "none" : "";
-        if (!s.active) { window.location.href = "parameter_report.py"; return; }
-        setTimeout(poll, 3000);
-      })
-      .catch(function () { setTimeout(poll, 3000); });
-  }
-  setTimeout(poll, 3000);
-})();
-"""
-
 # Messages after POST-redirect-GET: only these keys, never text from the URL
 MESSAGES = {
     "started": "Report started.",
@@ -86,11 +76,6 @@ MESSAGES = {
     "not_running": "No report is running.",
     "deleted": "Report deleted.",
 }
-
-# A click on a report's title unfolds the details of its row
-DETAILS_JS = (
-    "this.setAttribute('aria-expanded'," "this.closest('.pr_row').classList.toggle('pr_open'));"
-)
 
 # The status strip edge uses Checkmk's OK/WARN/CRIT colors under own class names (the
 # theme styles .state0-3 itself); result pills in the reports table use the native
@@ -177,11 +162,8 @@ def _render_status(summary: dict[str, object], existing: set[str]) -> None:
         for fmt in summary["files"]:  # type: ignore[attr-defined]
             html.buttonlink(_download_url(f"{summary['report']}.{fmt}"), f"Download {fmt.upper()}")
     if summary["active"]:
-        with html.form_context(
-            "parameter_report_cancel",
-            method="POST",
-            onsubmit="return confirm('Cancel the running report?');",
-        ):
+        with html.form_context("parameter_report_cancel", method="POST"):
+            confirm_field("Cancel the running report?")
             html.hidden_field("_action", "cancel")
             html.button("_cancel", "Cancel")
             html.hidden_fields()
@@ -267,9 +249,8 @@ def _report_row(index: int, report: backend.ReportInfo, latest: bool) -> None:
     html.open_div(class_="pr_cell", role="cell")
     html.open_div(class_="pr_name")
     html.open_a(
-        href="javascript:void(0)",
+        href="#",
         class_="pr_toggle",
-        onclick=DETAILS_JS,
         title="Show or hide the details of this run",
         **{"aria-expanded": "false"},
     )
@@ -304,11 +285,8 @@ def _report_row(index: int, report: backend.ReportInfo, latest: bool) -> None:
     html.open_div(class_="pr_cell pr_actions", role="cell")
     for fmt, _size in report.files:
         html.buttonlink(_download_url(f"{report.name}.{fmt}"), f"Download {fmt.upper()}")
-    with html.form_context(
-        f"parameter_report_delete_{index}",
-        method="POST",
-        onsubmit="return confirm('Delete this report?');",
-    ):
+    with html.form_context(f"parameter_report_delete_{index}", method="POST"):
+        confirm_field("Delete this report?")
         html.hidden_field("_action", "delete")
         html.hidden_field("name", report.name)
         html.button("_delete", "Delete report")
@@ -339,7 +317,7 @@ class ParameterReportPage(Page):
         user.need_permission(PERMISSION)
         base, site = root(), _site()
         error = None
-        if request.has_var("_action") and transactions.check_transaction():
+        if request.has_var("_action") and check_transaction():
             check_csrf_token()
             try:
                 message = _handle_action(request.get_str_input_mandatory("_action"), base, site)
@@ -353,7 +331,7 @@ class ParameterReportPage(Page):
             else:
                 raise HTTPRedirect(makeuri_contextless(request, [("_message", message)], PAGE))
         breadcrumb = make_simple_page_breadcrumb(main_menu_registry.menu_setup(), TITLE)
-        make_header(html, TITLE, breadcrumb)
+        page_header(ctx, TITLE, breadcrumb)
         html.write_html(HTML.without_escaping(f"<style>{CSS}</style>"))
         if message := MESSAGES.get(request.get_str_input("_message") or ""):
             html.show_message(message)
@@ -368,7 +346,9 @@ class ParameterReportPage(Page):
         _render_top(bool(summary["active"]))
         _render_status(summary, {report.name for report in reports})
         _render_reports(reports, None if summary["active"] else summary["report"])
-        html.javascript(POLL_JS % {"active": "true" if summary["active"] else "false"})
+        # parameter_report.js polls the status while this marker says a run is active
+        html.div("", id_="pr_poll", **{"data-active": "true" if summary["active"] else "false"})
+        script_tag()
         html.footer()
         return None
 
@@ -377,6 +357,16 @@ class ParameterReportStatus(AjaxPage):
     def page(self, ctx: PageContext) -> PageResult:
         user.need_permission(PERMISSION)
         return backend.status_summary(backend.read_status(root()))
+
+
+class ParameterReportScript(Page):
+    """parameter_report.js: the behaviour of all pages, as a file (no inline JavaScript)."""
+
+    def page(self, ctx: PageContext) -> PageResult:
+        user.need_permission(PERMISSION)
+        response.set_content_type("text/javascript; charset=utf-8")
+        response.set_data(SCRIPT_FILE.read_bytes())
+        return None
 
 
 class ParameterReportDownload(Page):
@@ -407,6 +397,7 @@ def register() -> None:
     page_registry.register(PageEndpoint("parameter_report_config", ParameterReportConfigPage()))
     page_registry.register(PageEndpoint("ajax_parameter_report_status", ParameterReportStatus()))
     page_registry.register(PageEndpoint("parameter_report_download", ParameterReportDownload()))
+    page_registry.register(PageEndpoint("parameter_report_js", ParameterReportScript()))
     main_module_registry.register(MainModuleParameterReport)
     try:
         from cmk.gui.cron import CronJob, cron_job_registry

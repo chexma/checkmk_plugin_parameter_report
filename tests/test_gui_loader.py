@@ -10,6 +10,9 @@ PAGES = "cmk_addons.plugins.parameter_report.gui.pages"
 
 def test_loader_swallows_import_errors(monkeypatch, caplog):
     monkeypatch.setitem(sys.modules, PAGES, None)  # import raises ImportError
+    import cmk_addons.plugins.parameter_report.gui as package
+
+    monkeypatch.delattr(package, "pages", raising=False)  # an earlier test imported it
     with caplog.at_level(logging.ERROR, logger="cmk.web"):
         runpy.run_path(str(LOADER))
     assert "parameter_report: web page not loaded" in caplog.text
