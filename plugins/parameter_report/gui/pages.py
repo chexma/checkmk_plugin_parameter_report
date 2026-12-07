@@ -37,6 +37,7 @@ from ..lib.settings import SettingsError
 from .common import (
     CSS,
     PERMISSION,
+    SCRIPT_CACHE,
     SCRIPT_FILE,
     confirm_field,
     plain,
@@ -365,6 +366,7 @@ class ParameterReportScript(Page):
     def page(self, ctx: PageContext) -> PageResult:
         user.need_permission(PERMISSION)
         response.set_content_type("text/javascript; charset=utf-8")
+        response.headers["Cache-Control"] = SCRIPT_CACHE  # Checkmk keeps a header set here
         response.set_data(SCRIPT_FILE.read_bytes())
         return None
 

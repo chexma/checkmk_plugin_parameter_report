@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -197,10 +198,18 @@ STATE_LABELS = {"ok": "OK", "warn": "WARN", "crit": "CRIT", "unknown": "UNKN", "
 # inline event handlers).
 SCRIPT_FILE = Path(__file__).with_name("parameter_report.js")
 SCRIPT_PAGE = "parameter_report_js.py"
+# The browser caches the script for a day; the content hash in its URL makes a new
+# version (MKP update) load at once.
+SCRIPT_CACHE = "private, max-age=86400"
+
+
+def script_version() -> str:
+    return hashlib.sha256(SCRIPT_FILE.read_bytes()).hexdigest()[:12]
 
 
 def script_tag() -> None:
-    html.write_html(HTML.without_escaping(f'<script src="{SCRIPT_PAGE}" defer></script>'))
+    src = f"{SCRIPT_PAGE}?v={script_version()}"
+    html.write_html(HTML.without_escaping(f'<script src="{src}" defer></script>'))
 
 
 def confirm_field(question: str) -> None:

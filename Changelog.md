@@ -10,8 +10,9 @@
   `CoreObjectsConfig`).
 - Web pages: moved GUI helpers are imported from one place
   (`gui/compat.py`). All JavaScript is in `gui/parameter_report.js`, served
-  as a file (`parameter_report_js.py`); the pages contain no inline event
-  handlers (refused by 3.0) and no inline scripts.
+  as a file (`parameter_report_js.py`, cached by the browser for a day, a
+  content hash in its URL loads a new version at once); the pages contain no
+  inline event handlers (refused by 3.0) and no inline scripts.
 - New test `tests/test_checkmk_imports.py`: every module and Checkmk function
   the plugin uses must import, also without test hosts (GitHub Actions).
 
