@@ -37,6 +37,9 @@ def test_form_fields_cover_all_tunable_settings():
     assert names == set(build_settings().__dataclass_fields__) - hidden
     groups = {f.group for f in gui_backend.FORM_FIELDS}
     assert groups == {"selection", "content", "run", "layout", "cover", "mail"}
+    field = next(f for f in gui_backend.FORM_FIELDS if f.name == "file_name")
+    assert (field.kind, field.group) == ("text", "content")
+    assert "{month}" in field.help and "{week}" in field.help
     field = next(f for f in gui_backend.FORM_FIELDS if f.name == "mail_subject")
     assert (field.kind, field.group) == ("text", "mail")
     assert "{site}" in field.help and "{started_by}" in field.help
@@ -489,6 +492,24 @@ def test_report_path_and_delete_csv_report(root):
     pdf.with_suffix(".toml").write_text("")
     gui_backend.delete_report(root, "cmk", "parameter_report_a")
     assert list(runstate.reports_dir(root).iterdir()) == []
+
+
+def test_download_name(root):
+    pdf = _report(root, "parameter_report_a.pdf", files=["csv", "pdf"])
+    assert gui_backend.report_download(root, "cmk", "parameter_report_a.pdf") == (
+        pdf,
+        "parameter_report_a.pdf",
+    )
+    _report(root, "parameter_report_b.pdf", files=["csv", "pdf"], file_name="Review 2026-10")
+    path, name = gui_backend.report_download(root, "cmk", "parameter_report_b.csv")
+    assert path.name == "parameter_report_b.csv" and name == "Review 2026-10.csv"
+    for bad in ("../x", "a\\b", "", 5):  # metadata changed by hand: the stored name
+        _report(root, "parameter_report_c.pdf", file_name=bad)
+        assert gui_backend.report_download(root, "cmk", "parameter_report_c.pdf")[1] == (
+            "parameter_report_c.pdf"
+        )
+    with pytest.raises(gui_backend.NotFound):
+        gui_backend.report_download(root, "cmk", "parameter_report_x.pdf")
 
 
 def test_csv_only_report_has_no_pdf_download(root):

@@ -18,7 +18,7 @@ from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 
-from . import config_file, export_csv, mailer, profiles, runstate
+from . import config_file, export_csv, mailer, naming, profiles, runstate
 from .model import (
     CollectResult,
     HostReport,
@@ -277,6 +277,7 @@ def _build(
             "settings": asdict(settings),
             "output": output,
             "files": written,
+            "file_name": naming.file_stem(settings, result.site, now, output.stem),
             "sizes": {fmt: runstate.report_file(output, fmt).stat().st_size for fmt in written},
             "started_by": started_by,
             "started_at": now.isoformat(timespec="seconds"),

@@ -405,7 +405,9 @@ class ParameterReportDownload(Page):
     def page(self, ctx: PageContext) -> PageResult:
         user.need_permission(PERMISSION)
         try:
-            path = backend.report_path(root(), _site(), request.get_str_input("name") or "")
+            path, download_name = backend.report_download(
+                root(), _site(), request.get_str_input("name") or ""
+            )
         except backend.NotFound:
             response.status_code = 404
             response.set_data(b"Report not found")
@@ -414,7 +416,7 @@ class ParameterReportDownload(Page):
             response.set_content_type("text/csv; charset=utf-8")
         else:
             response.set_content_type("application/pdf")
-        response.set_content_disposition(ContentDispositionType.ATTACHMENT, path.name)
+        response.set_content_disposition(ContentDispositionType.ATTACHMENT, download_name)
         response.set_data(path.read_bytes())
         return None
 

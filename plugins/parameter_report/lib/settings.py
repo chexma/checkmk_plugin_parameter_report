@@ -57,8 +57,11 @@ SUBJECT_FIELDS = (
     "edition",
     "started_by",
 )
+# Placeholders of file_name: the name of downloads and mail attachments
+FILE_FIELDS = ("site", "profile", "title", "date", "time", "year", "month", "day", "week")
 PLACEHOLDER = re.compile(r"\{([^{}\s]*)\}")
 MAX_SUBJECT = 200
+MAX_FILE_NAME = 100
 
 
 class SettingsError(ValueError):
@@ -122,6 +125,7 @@ class Settings:
     classification: str = ""  # also in the footer of every page
     profile: str = ""  # profile of a run (run file, metadata)
     mail_subject: str = ""  # with {placeholders}; empty: title and profile
+    file_name: str = ""  # downloads and attachments, with {placeholders}; empty: stored name
 
     @property
     def page(self) -> tuple[float, float]:
@@ -238,6 +242,15 @@ def _choice(name: str, value: str, allowed: object) -> None:
         raise SettingsError(f"{name}: unknown value '{value}', allowed: {', '.join(allowed)}")
 
 
+def _placeholders(name: str, template: str, allowed: tuple[str, ...]) -> None:
+    for field_name in PLACEHOLDER.findall(template):
+        if field_name not in allowed:
+            raise SettingsError(
+                f"{name}: unknown placeholder {{{field_name}}}, allowed: "
+                + ", ".join("{" + n + "}" for n in allowed)
+            )
+
+
 def validate(s: Settings) -> None:
     _choice("collect_mode", s.collect_mode, COLLECT_MODES)
     _choice("page_size", s.page_size, list(PAGE_SIZES))
@@ -269,12 +282,17 @@ def validate(s: Settings) -> None:
         raise SettingsError(f"cover_note: at most {MAX_COVER_NOTE} characters allowed")
     if len(s.mail_subject) > MAX_SUBJECT or any(ord(c) < 32 for c in s.mail_subject):
         raise SettingsError(f"mail_subject: one line of at most {MAX_SUBJECT} characters expected")
-    for name in PLACEHOLDER.findall(s.mail_subject):
-        if name not in SUBJECT_FIELDS:
-            raise SettingsError(
-                f"mail_subject: unknown placeholder {{{name}}}, allowed: "
-                + ", ".join("{" + n + "}" for n in SUBJECT_FIELDS)
-            )
+    _placeholders("mail_subject", s.mail_subject, SUBJECT_FIELDS)
+    if (
+        len(s.file_name) > MAX_FILE_NAME
+        or any(ord(c) < 32 for c in s.file_name)
+        or "/" in s.file_name
+        or "\\" in s.file_name
+    ):
+        raise SettingsError(
+            f"file_name: one line of at most {MAX_FILE_NAME} characters without / and \\"
+        )
+    _placeholders("file_name", s.file_name, FILE_FIELDS)
     for address in s.mail_to:
         check_address(address, "mail_to")
     if s.profile and not PROFILE_NAME.fullmatch(s.profile):

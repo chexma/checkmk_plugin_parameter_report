@@ -180,6 +180,35 @@ The selection (`hosts`, `folders`, `host_tags`, `host_labels`,
 `changed_only`) applies to both files; layout and cover page settings only
 to the PDF.
 
+### File name
+
+`file_name` (web page: *Report content*, *File name*; base or profile) is
+the name of downloads and mail attachments, without `.pdf`/`.csv`. Empty:
+the stored name `parameter_report_<time>_<id>`. The files on the server
+always keep the stored name, because list, retention and delete rely on it.
+
+```toml
+file_name = "Parameters {site} {profile} {year}-{month}"   # Parameters cmk customer_a 2026-12.pdf
+```
+
+| Placeholder | Value |
+|---|---|
+| `{site}` | site name |
+| `{profile}` | profile of the run, empty for the base |
+| `{title}` | `cover_title`, or the translated "Check Parameter Report" |
+| `{date}` | creation date `YYYY-MM-DD` (independent of `date_format`) |
+| `{time}` | creation time `HH-MM` |
+| `{year}`, `{month}`, `{day}` | `2026`, `03`, `05` |
+| `{week}` | ISO calendar week, two digits |
+
+At most 100 characters, without `/` and `\`; an unknown `{name}` is an error
+when saving. In the result, characters that a file name cannot hold
+(`/ \ : * ? " < > |`, control characters) become `_`, repeated blanks one,
+leading and trailing dots and blanks are removed, and the name is cut at 120
+characters; if nothing is left, the stored name is used. The name is
+computed once per run and stored in the metadata (`file_name`); the CSV in
+the mail is `<name>.csv.zip` with `<name>.csv` inside.
+
 ### Language and date format
 
 On the web page in the section *Report content*; can be set in the base and
@@ -447,7 +476,7 @@ run:
 `rendering`, `merging`, `done`, `failed`, `cancelled`; with `done` the status
 also lists the written formats (`"files": ["csv", "pdf"]`). Every report has
 `<name>.json` with site, settings, the written formats (`files`) and their
-sizes (`sizes`), who started it, times, number of hosts/services, hosts with
+sizes (`sizes`), the name for downloads and mail (`file_name`), who started it, times, number of hosts/services, hosts with
 errors and peak memory. The JSON file identifies the report: the web page
 lists a report only if it exists and all files it names are there. A CSV
 being written is called `<name>.csv.<site>.part` until it is complete.
@@ -588,17 +617,18 @@ MKP run `omd restart ui-job-scheduler` (or `omd restart`).
   (`<name>.csv.zip`, about 1/25 of the size).
 - Invalid `[mail]` settings do not stop the report: the mail is not sent and
   the result reads `mail settings: …`.
-- The limit `max_attachment_mb` (default 15 MB) applies to the fully encoded
-  mail: base64 makes the attachments one third larger, plus 64 kB for headers
-  and text. With PDF and CSV the sum counts: either both are attached or
-  none. If the mail is larger than the limit, it is sent without
-  attachments, with a note on where the report is stored on the server. The
-  default is above Postfix's default `message_size_limit` (10,240,000
-  bytes): raise it, e.g. `postconf -e message_size_limit=20480000`, or set
-  `max_attachment_mb = 9`. If the MTA
-  rejects the mail with the attachment, it is retried once without it
-  (result `attached: false`, note "could not be sent as an attachment");
-  only if both attempts fail is it an error.
+- The limit `max_attachment_mb` (default 15 MB) applies to the attached
+  files: the PDF as it is plus the CSV as ZIP. With PDF and CSV the sum
+  counts: either both are attached or none. If the files are larger than the
+  limit, the mail is sent without attachments, with a note naming the size
+  and the limit and where the report is stored on the server.
+- The mail itself is about a third larger than its attachments (base64), so
+  15 MB of files make a mail of about 20 MB. Postfix accepts by default only
+  10,240,000 bytes (`message_size_limit`): raise it, e.g.
+  `postconf -e message_size_limit=25600000`, or set `max_attachment_mb = 7`.
+  If the MTA rejects the mail with the attachment, it is retried once
+  without it (result `attached: false`, note "could not be sent as an
+  attachment"); only if both attempts fail is it an error.
 - Sendmail gets at most 300 seconds. The metadata of the report are written
   before sending (the report is visible even if sending hangs) and completed
   with the mail result afterwards.

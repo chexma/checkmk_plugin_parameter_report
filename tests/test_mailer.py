@@ -90,6 +90,20 @@ def test_subject_values_cannot_add_header_lines(pdf, sent):
     assert message["Subject"] == "by x Bcc: evil@x.de" and message["Bcc"] is None
 
 
+def test_attachments_carry_the_file_name(pdf, sent, tmp_path):
+    csv = tmp_path / "parameter_report_x.csv"
+    csv.write_text("site\n")
+    settings = Settings(mail_to=("a@b.de",), file_name="Parameter {site} {year}-{month}")
+    mailer.send_report([csv, pdf], SUMMARY, settings, MailSettings())
+    zipped, attached_pdf = sent[0][0].iter_attachments()
+    assert zipped.get_filename() == "Parameter cmk 2026-10.csv.zip"
+    with zipfile.ZipFile(io.BytesIO(zipped.get_content())) as archive:
+        assert archive.namelist() == ["Parameter cmk 2026-10.csv"]
+        assert archive.read("Parameter cmk 2026-10.csv") == b"site\n"
+    assert attached_pdf.get_filename() == "Parameter cmk 2026-10.pdf"
+    assert attached_pdf.get_content() == pdf.read_bytes()
+
+
 def test_over_the_limit_no_attachment(pdf, sent):
     pdf.write_bytes(b"%PDF" + b"x" * (2 * 1024 * 1024))
     result = mailer.send_report(
@@ -112,18 +126,21 @@ def test_send_failure(pdf, monkeypatch):
     assert "without attachment" in result["error"]  # the retry failed as well
 
 
-def test_encoded_size_counts_against_the_limit(pdf, sent):
-    # 0.9 MB raw is 1.2 MB base64-encoded: over a 1 MB limit although raw size is below it
+def test_limit_applies_to_the_file_size_not_the_encoded_mail(pdf, sent):
+    # 0.9 MB under a 1 MB limit: attached, although base64 makes the mail about 1.2 MB
+    # (small files: big ones would raise the peak memory of the test process)
     pdf.write_bytes(b"%PDF" + b"x" * int(0.9 * 1024 * 1024))
     result = mailer.send_report(
         [pdf], SUMMARY, Settings(mail_to=("a@b.de",)), MailSettings(max_attachment_mb=1)
     )
-    assert result["sent"] and not result["attached"]
-    pdf.write_bytes(b"%PDF" + b"x" * int(0.6 * 1024 * 1024))  # 0.8 MB encoded + headroom
+    assert result["attached"]
+    pdf.write_bytes(b"%PDF" + b"x" * (1024 * 1024))  # just over the limit
     result = mailer.send_report(
         [pdf], SUMMARY, Settings(mail_to=("a@b.de",)), MailSettings(max_attachment_mb=1)
     )
-    assert result["attached"]
+    assert result["sent"] and not result["attached"]
+    body = sent[-1][0].get_body(("plain",)).get_content()
+    assert "(1.0 MB) is larger than the attachment limit of 1 MB" in body
 
 
 def test_retry_without_attachment(pdf, monkeypatch):
@@ -207,9 +224,9 @@ def test_pdf_and_csv_attached_and_listed(pdf, csv_file, sent):
 
 
 def test_limit_applies_to_the_sum_of_attachments(pdf, tmp_path, sent):
-    pdf.write_bytes(b"%PDF" + b"x" * int(0.4 * 1024 * 1024))  # 0.53 MB encoded
+    pdf.write_bytes(b"%PDF" + b"x" * int(0.6 * 1024 * 1024))
     other = tmp_path / "parameter_report_x.csv"
-    other.write_bytes(os.urandom(int(0.4 * 1024 * 1024)))  # does not compress
+    other.write_bytes(os.urandom(int(0.6 * 1024 * 1024)))  # does not compress
     limit = MailSettings(max_attachment_mb=1)
     settings = Settings(mail_to=("a@b.de",))
     assert mailer.send_report([pdf], SUMMARY, settings, limit)["attached"]

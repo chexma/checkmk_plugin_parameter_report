@@ -20,7 +20,17 @@ from .settings import FIELD_NAMES, Settings, SettingsError, build_settings
 
 SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Hosts to include", ("hosts", "folders", "host_tags", "host_labels")),
-    ("Report content", ("changed_only", "formats", "csv_dialect", "language", "date_format")),
+    (
+        "Report content",
+        (
+            "changed_only",
+            "formats",
+            "csv_dialect",
+            "file_name",
+            "language",
+            "date_format",
+        ),
+    ),
     (
         "Layout",
         (

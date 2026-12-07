@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .i18n import text, timestamp
 from .model import ReportSummary
+from .naming import file_stem
 from .render import title as report_title
 from .schedule_config import MailSettings
 from .settings import PLACEHOLDER, Settings
@@ -23,7 +24,6 @@ from .settings import PLACEHOLDER, Settings
 SYSTEM_SENDMAIL = Path("/usr/sbin/sendmail")
 MAX_LISTED_ERRORS = 20
 SEND_TIMEOUT = 300  # seconds; sendmail runs while the report run lock is held
-HEADROOM = 64 * 1024  # headers and the text part, on top of the encoded attachment
 CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
 
@@ -58,6 +58,7 @@ def _body(
     settings: Settings,
     attached: bool,
     size_mb: float,
+    limit_mb: int,
     send_failed: bool = False,
 ) -> str:
     lang = settings.language
@@ -78,18 +79,19 @@ def _body(
     lines += [f"{text(lang, 'mail_file')}: {path.name}" for path in files]
     if not attached:
         key = "mail_send_failed" if send_failed else "mail_too_large"
-        lines += ["", text(lang, key, size=f"{size_mb:.1f}")]
+        lines += ["", text(lang, key, size=f"{size_mb:.1f}", limit=limit_mb)]
     return "\n".join(lines) + "\n"
 
 
-def _attachment(path: Path) -> tuple[bytes, str, str, str]:
-    """(content, maintype, subtype, filename) of a report file as attached."""
+def _attachment(path: Path, stem: str) -> tuple[bytes, str, str, str]:
+    """(content, maintype, subtype, filename) of a report file as attached, named stem."""
+    name = stem + path.suffix
     if path.suffix == ".pdf":
-        return path.read_bytes(), "application", "pdf", path.name
+        return path.read_bytes(), "application", "pdf", name
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.write(path, path.name)
-    return buffer.getvalue(), "application", "zip", f"{path.name}.zip"
+        archive.write(path, name)
+    return buffer.getvalue(), "application", "zip", f"{name}.zip"
 
 
 def subject(files: Sequence[Path], summary: ReportSummary, settings: Settings) -> str:
@@ -132,18 +134,29 @@ def compose(
 ) -> tuple[EmailMessage, bool]:
     """The message and whether the files are attached (send_failed: retry without them).
 
-    All or none: the limit applies to the sum of the attachments as sent.
+    All or none: the limit applies to the sum of the attached files (PDF, CSV as ZIP);
+    base64 makes the mail about a third larger than that.
     """
-    attachments = [_attachment(path) for path in files]
+    stem = file_stem(settings, summary.site, summary.generated_at, files[0].stem) if files else ""
+    attachments = [_attachment(path, stem) for path in files]
     size = sum(len(content) for content, *_rest in attachments)
-    # The limit applies to the mail as sent: base64 makes the files a third larger
-    attached = not send_failed and size * 4 / 3 + HEADROOM <= mail.max_attachment_mb * 1024 * 1024
+    attached = not send_failed and size <= mail.max_attachment_mb * 1024 * 1024
     message = EmailMessage()
     message["Subject"] = subject(files, summary, settings)
     message["From"] = mail.sender or default_sender()
     message["To"] = ", ".join(settings.mail_to)
     message["Date"] = formatdate(localtime=True)
-    message.set_content(_body(files, summary, settings, attached, size / 1024 / 1024, send_failed))
+    message.set_content(
+        _body(
+            files,
+            summary,
+            settings,
+            attached,
+            size / 1024 / 1024,
+            mail.max_attachment_mb,
+            send_failed,
+        )
+    )
     if attached:
         for content, maintype, subtype, filename in attachments:
             message.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)

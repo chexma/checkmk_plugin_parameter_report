@@ -28,6 +28,7 @@
                                   'parameter_report/lib/locales/en.toml',
                                   'parameter_report/lib/mailer.py',
                                   'parameter_report/lib/model.py',
+                                  'parameter_report/lib/naming.py',
                                   'parameter_report/lib/profiles.py',
                                   'parameter_report/lib/render.py',
                                   'parameter_report/lib/render_canvas.py',

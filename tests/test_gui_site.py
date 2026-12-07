@@ -179,7 +179,11 @@ def test_start_download_delete(admin, clean_profiles):
 
 
 def test_csv_report_download_delete(admin, clean_profiles):
-    _test_profile("c", 'hosts = ["spike-0001", "spike-0002"]\nformats = ["csv"]\n')
+    _test_profile(
+        "c",
+        'hosts = ["spike-0001", "spike-0002"]\nformats = ["csv"]\n'
+        'file_name = "spike_{site}_{profile}"\n',
+    )
     page = admin.get(CREATE_PAGE, params={"profile": "c"}, timeout=60).text
     assert "CSV (excel)" in page
     assert (
@@ -193,7 +197,8 @@ def test_csv_report_download_delete(admin, clean_profiles):
     assert "Download CSV" in admin.get(PAGE, timeout=60).text
     response = admin.get(DOWNLOAD, params={"name": f"{name}.csv"}, timeout=60)
     assert response.headers["Content-Type"].startswith("text/csv")
-    assert "attachment" in response.headers["Content-Disposition"]
+    disposition = response.headers["Content-Disposition"]
+    assert "attachment" in disposition and "spike_cmk_c.csv" in disposition
     assert response.content.startswith(b"\xef\xbb\xbfsite;host;folder;")
     assert b";spike-0002;spike;" in response.content
     pdf = admin.get(DOWNLOAD, params={"name": f"{name}.pdf"}, timeout=60)

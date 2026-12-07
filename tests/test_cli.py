@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -346,6 +347,14 @@ def test_metadata_records_site(site, tmp_path):
     out = tmp_path / "r.pdf"
     assert _run(tmp_path, output=str(out)) == 0
     assert _meta(out)["site"] == "cmk"
+
+
+def test_metadata_records_the_file_name(site, tmp_path):
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out)) == 0
+    assert _meta(out)["file_name"] == "r"
+    assert _run(tmp_path, output=str(out), file_name="Report {site} {year}") == 0
+    assert _meta(out)["file_name"] == f"Report cmk {datetime.now().year}"
 
 
 def _site_profile(site, name, text):

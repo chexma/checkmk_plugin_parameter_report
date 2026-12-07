@@ -8,9 +8,19 @@
   `{hosts}`, `{services}`, `{errors}`, `{formats}`, `{version}`,
   `{edition}`, `{started_by}`; an unknown one is an error when saving.
   Empty keeps the previous subject.
-- `max_attachment_mb` defaults to 15 instead of 10. This is above Postfix's
-  default `message_size_limit` (about 10 MB): raise that limit, or a mail
-  that is too large for the MTA is sent again without attachments.
+- File name with placeholders: `file_name` (base or profile, web page
+  *Report content*) names downloads and mail attachments, e.g.
+  `"Parameters {site} {year}-{month}"`. Placeholders: `{site}`,
+  `{profile}`, `{title}`, `{date}`, `{time}`, `{year}`, `{month}`, `{day}`,
+  `{week}`. The stored files keep their internal name; the metadata record
+  the name (`file_name`).
+- `max_attachment_mb` applies to the size of the attached files, no longer to
+  the base64-encoded mail: a 12 MB report is attached under a 15 MB limit.
+  The note in a mail without attachments names the limit.
+- `max_attachment_mb` defaults to 15 instead of 10. The mail is about a third
+  larger than its attachments, so raise Postfix's `message_size_limit`
+  (default about 10 MB), or a mail too large for the MTA is sent again
+  without attachments.
 
 ## [0.2.0] - 2026-11-28
 

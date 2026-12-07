@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from cmk_addons.plugins.parameter_report.lib import settings as settings_module
 from cmk_addons.plugins.parameter_report.lib.settings import (
+    FILE_FIELDS,
     SUBJECT_FIELDS,
     Settings,
     SettingsError,
@@ -104,6 +105,12 @@ def test_portrait_page():
         ({"mail_subject": "{Site}"}, r"unknown placeholder \{Site\}"),
         ({"mail_subject": "{site.__class__}"}, "unknown placeholder"),
         ({"mail_subject": "{}"}, r"unknown placeholder \{\}"),
+        ({"file_name": "{nope}"}, r"file_name: unknown placeholder \{nope\}"),
+        ({"file_name": "{started_by}"}, r"file_name: unknown placeholder"),
+        ({"file_name": "a/b"}, r"file_name: one line of at most 100 characters without / and \\"),
+        ({"file_name": "a\\b"}, "file_name: one line"),
+        ({"file_name": "a\nb"}, "file_name: one line"),
+        ({"file_name": "x" * 101}, "file_name: one line"),
     ],
 )
 def test_validation_errors(values, message):
@@ -175,6 +182,23 @@ def test_mail_subject():
         "version",
         "edition",
         "started_by",
+    )
+
+
+def test_file_name():
+    assert build_settings().file_name == ""
+    every = "_".join("{" + name + "}" for name in FILE_FIELDS)
+    assert build_settings(None, {"file_name": every}).file_name == every
+    assert FILE_FIELDS == (
+        "site",
+        "profile",
+        "title",
+        "date",
+        "time",
+        "year",
+        "month",
+        "day",
+        "week",
     )
 
 

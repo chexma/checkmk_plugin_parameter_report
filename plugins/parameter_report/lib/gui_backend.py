@@ -20,7 +20,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from . import config_file, profiles, runstate
+from . import config_file, naming, profiles, runstate
 from . import schedule_config as sc
 from . import schedules
 from .i18n import DATE_FORMATS, LANGUAGES
@@ -28,6 +28,7 @@ from .settings import (
     COLLECT_MODES,
     CSV_DIALECTS,
     DEFAULT_CONFIG,
+    FILE_FIELDS,
     FORMATS,
     GLOBAL_KEYS,
     PAGE_SIZES,
@@ -99,6 +100,16 @@ FORM_FIELDS: tuple[Field, ...] = (
         LANGUAGES,
     ),
     Field("date_format", "Date format", "content", "choice", "", tuple(DATE_FORMATS)),
+    Field(
+        "file_name",
+        "File name",
+        "content",
+        "text",
+        "Name of downloads and mail attachments, without .pdf/.csv. Empty: "
+        "parameter_report_<time>_<id>. Placeholders: "
+        + ", ".join("{" + name + "}" for name in FILE_FIELDS)
+        + ".",
+    ),
     Field(
         "collect_mode",
         "Collect",
@@ -881,6 +892,16 @@ def report_path(root: Path, site: str, name: str) -> Path:
     if fmt not in runstate.report_formats(meta) or not path.is_file():
         raise NotFound(name)
     return path
+
+
+def report_download(root: Path, site: str, name: str) -> tuple[Path, str]:
+    """Path of a report file and the name to download it as (file_name of the run)."""
+    path = report_path(root, site, name)
+    _meta_path, meta = _report_meta(root, site, path.stem)
+    stem = meta.get("file_name")
+    if not isinstance(stem, str) or not stem or naming.safe_stem(stem, "") != stem:
+        stem = path.stem  # not written by the CLI: the stored name
+    return path, stem + path.suffix
 
 
 def delete_report(root: Path, site: str, name: str) -> None:
