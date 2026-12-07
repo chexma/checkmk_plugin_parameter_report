@@ -31,6 +31,7 @@ from .settings import (
     FORMATS,
     GLOBAL_KEYS,
     PAGE_SIZES,
+    SUBJECT_FIELDS,
     Settings,
     SettingsError,
     build_settings,
@@ -43,7 +44,7 @@ TRUE_VALUES = frozenset({"on", "1", "true", "yes"})
 class Field:
     name: str  # Settings field
     title: str
-    group: str  # selection | content | run | layout | cover
+    group: str  # selection | content | run | layout | cover | mail
     kind: str  # text | textarea | list | pairs | int | float | bool | choice | multichoice
     help: str = ""
     choices: tuple[str, ...] = ()
@@ -141,6 +142,15 @@ FORM_FIELDS: tuple[Field, ...] = (
         "cover",
         "text",
         "E.g. Confidential; also in the footer of every page.",
+    ),
+    Field(
+        "mail_subject",
+        "Subject",
+        "mail",
+        "text",
+        "Empty: title and profile. Placeholders: "
+        + ", ".join("{" + name + "}" for name in SUBJECT_FIELDS)
+        + ".",
     ),
 )
 

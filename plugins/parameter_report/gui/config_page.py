@@ -408,7 +408,7 @@ def _schedule_sections(base: Path, form: backend.ConfigForm, selected: str | Non
             "mail_max_attachment_mb",
             form.mail.get("max_attachment_mb", ""),
             size=6,
-            placeholder="10",
+            placeholder=str(sc.MailSettings.max_attachment_mb),
         )
         forms.end()
 

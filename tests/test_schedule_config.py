@@ -94,10 +94,11 @@ def test_mail_settings():
             sc.mail_from_toml(bad)
 
 
-def test_mail_default_size_is_10_mb():
-    assert sc.MailSettings().max_attachment_mb == 10
-    assert sc.mail_from_toml({}).max_attachment_mb == 10
-    assert sc.mail_to_toml(sc.MailSettings(max_attachment_mb=10)) == {}
+def test_mail_default_size_is_15_mb():
+    assert sc.MailSettings().max_attachment_mb == 15
+    assert sc.mail_from_toml({}).max_attachment_mb == 15
+    assert sc.mail_to_toml(sc.MailSettings(max_attachment_mb=15)) == {}
+    assert sc.mail_to_toml(sc.MailSettings(max_attachment_mb=10)) == {"max_attachment_mb": 10}
     assert sc.mail_to_toml(sc.MailSettings(max_attachment_mb=20)) == {"max_attachment_mb": 20}
 
 

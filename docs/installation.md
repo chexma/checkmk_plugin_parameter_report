@@ -17,7 +17,7 @@ Download `parameter_report-<version>.mkp` from the
 On the command line, as the site user:
 
 ```bash
-mkp add parameter_report-<version>.mkp       # e.g. parameter_report-0.2.0.mkp
+mkp add parameter_report-<version>.mkp       # e.g. parameter_report-0.3.0.mkp
 mkp enable parameter_report <version>
 omd reload apache                # loads the web pages
 omd restart ui-job-scheduler     # schedules: the scheduler loads plugins only at start

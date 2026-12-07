@@ -404,6 +404,18 @@ def test_mail_to_in_run_file_sends_mail(site, tmp_path, sent):
     assert _meta(out)["mail"] == {"to": ["a@b.de"], "sent": True, "attached": True, "error": None}
 
 
+def test_mail_subject_names_who_started_the_run(site, tmp_path, monkeypatch):
+    from cmk_addons.plugins.parameter_report.lib import mailer
+
+    subjects = []
+    monkeypatch.setattr(mailer, "_send", lambda m, to, sender: subjects.append(m["Subject"]))
+    monkeypatch.setattr(mailer, "default_sender", lambda: "s@h.de")
+    monkeypatch.setenv("USER", "tester")
+    out = tmp_path / "r.pdf"
+    assert _run(tmp_path, output=str(out), mail_to=["a@b.de"], mail_subject="by {started_by}") == 0
+    assert subjects == ["by tester"]
+
+
 def test_mail_failure_keeps_report(site, tmp_path, monkeypatch):
     from cmk_addons.plugins.parameter_report.lib import mailer
 

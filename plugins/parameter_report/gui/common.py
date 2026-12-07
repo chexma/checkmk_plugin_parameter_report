@@ -186,6 +186,7 @@ GROUPS = (
     ("Report content", "content"),
     ("Layout", "layout"),
     ("Cover page", "cover"),
+    ("Mail", "mail"),
     ("Advanced settings", "run"),
 )
 

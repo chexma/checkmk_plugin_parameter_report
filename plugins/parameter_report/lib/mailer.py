@@ -6,6 +6,7 @@ The PDF is attached as it is, the CSV as ZIP (it shrinks to about a tenth).
 from __future__ import annotations
 
 import io
+import re
 import signal
 import zipfile
 from collections.abc import Sequence
@@ -17,12 +18,13 @@ from .i18n import text, timestamp
 from .model import ReportSummary
 from .render import title as report_title
 from .schedule_config import MailSettings
-from .settings import Settings
+from .settings import PLACEHOLDER, Settings
 
 SYSTEM_SENDMAIL = Path("/usr/sbin/sendmail")
 MAX_LISTED_ERRORS = 20
 SEND_TIMEOUT = 300  # seconds; sendmail runs while the report run lock is held
 HEADROOM = 64 * 1024  # headers and the text part, on top of the encoded attachment
+CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
 
 def default_sender() -> str:
@@ -90,6 +92,37 @@ def _attachment(path: Path) -> tuple[bytes, str, str, str]:
     return buffer.getvalue(), "application", "zip", f"{path.name}.zip"
 
 
+def subject(files: Sequence[Path], summary: ReportSummary, settings: Settings) -> str:
+    """Subject from mail_subject (placeholders replaced), or title and profile."""
+    name = text(settings.language, "title")
+    title = report_title(settings)
+    if settings.mail_subject:
+        values = {
+            "site": summary.site,
+            "profile": settings.profile,
+            "title": title,
+            "date": timestamp(summary.generated_at, settings.date_format),
+            "hosts": str(summary.host_count),
+            "services": str(summary.service_count),
+            "errors": str(len(summary.failed_hosts)),
+            "formats": ", ".join(sorted(path.suffix[1:].upper() for path in files)),
+            "version": summary.version,
+            "edition": summary.edition,
+            "started_by": settings.started_by,
+        }
+        # validated: every placeholder is known; values must not start a new header line
+        filled = PLACEHOLDER.sub(
+            lambda m: CONTROL.sub(" ", values[m.group(1)]), settings.mail_subject
+        )
+        return " ".join(filled.split())
+    result = title  # the default title is the product name: not repeated
+    if result != name:
+        result = text(settings.language, "mail_subject", title=result)
+    if settings.profile:
+        result += f" ({settings.profile})"
+    return result
+
+
 def compose(
     files: Sequence[Path],
     summary: ReportSummary,
@@ -101,18 +134,12 @@ def compose(
 
     All or none: the limit applies to the sum of the attachments as sent.
     """
-    name = text(settings.language, "title")
-    subject = report_title(settings)  # the default title is the product name: not repeated
-    if subject != name:
-        subject = text(settings.language, "mail_subject", title=subject)
-    if settings.profile:
-        subject += f" ({settings.profile})"
     attachments = [_attachment(path) for path in files]
     size = sum(len(content) for content, *_rest in attachments)
     # The limit applies to the mail as sent: base64 makes the files a third larger
     attached = not send_failed and size * 4 / 3 + HEADROOM <= mail.max_attachment_mb * 1024 * 1024
     message = EmailMessage()
-    message["Subject"] = subject
+    message["Subject"] = subject(files, summary, settings)
     message["From"] = mail.sender or default_sender()
     message["To"] = ", ".join(settings.mail_to)
     message["Date"] = formatdate(localtime=True)

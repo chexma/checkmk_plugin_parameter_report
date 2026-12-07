@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from cmk_addons.plugins.parameter_report.lib import settings as settings_module
 from cmk_addons.plugins.parameter_report.lib.settings import (
+    SUBJECT_FIELDS,
     Settings,
     SettingsError,
     build_settings,
@@ -97,6 +98,12 @@ def test_portrait_page():
         ({"cover_author": "a\rb"}, "cover_author"),
         ({"classification": "a\nb"}, "classification"),
         ({"cover_note": "x" * 2001}, "cover_note"),
+        ({"mail_subject": "a\nb"}, "mail_subject: one line"),
+        ({"mail_subject": "x" * 201}, "mail_subject: one line"),
+        ({"mail_subject": "{site} {nope}"}, r"mail_subject: unknown placeholder \{nope\}"),
+        ({"mail_subject": "{Site}"}, r"unknown placeholder \{Site\}"),
+        ({"mail_subject": "{site.__class__}"}, "unknown placeholder"),
+        ({"mail_subject": "{}"}, r"unknown placeholder \{\}"),
     ],
 )
 def test_validation_errors(values, message):
@@ -148,6 +155,27 @@ def test_cover_texts_at_their_limits():
     note = "x" * 1990 + "\nsecond"
     s = build_settings(None, {"cover_title": "x" * 200, "cover_note": note})
     assert s.cover_title == "x" * 200 and s.cover_note == note
+
+
+def test_mail_subject():
+    assert build_settings().mail_subject == ""
+    every = " ".join("{" + name + "}" for name in SUBJECT_FIELDS)
+    assert build_settings(None, {"mail_subject": every}).mail_subject == every
+    # braces without a placeholder name stay literal text
+    assert build_settings(None, {"mail_subject": "a { b } {"}).mail_subject == "a { b } {"
+    assert SUBJECT_FIELDS == (
+        "site",
+        "profile",
+        "title",
+        "date",
+        "hosts",
+        "services",
+        "errors",
+        "formats",
+        "version",
+        "edition",
+        "started_by",
+    )
 
 
 def test_language_and_date_format():

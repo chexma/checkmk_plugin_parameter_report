@@ -36,7 +36,10 @@ def test_form_fields_cover_all_tunable_settings():
     hidden = {"output", "status_file", "started_by", "profile", "mail_to"}
     assert names == set(build_settings().__dataclass_fields__) - hidden
     groups = {f.group for f in gui_backend.FORM_FIELDS}
-    assert groups == {"selection", "content", "run", "layout", "cover"}
+    assert groups == {"selection", "content", "run", "layout", "cover", "mail"}
+    field = next(f for f in gui_backend.FORM_FIELDS if f.name == "mail_subject")
+    assert (field.kind, field.group) == ("text", "mail")
+    assert "{site}" in field.help and "{started_by}" in field.help
 
 
 def test_effective_defaults_from_config(root):

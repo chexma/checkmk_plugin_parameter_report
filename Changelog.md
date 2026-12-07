@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0] - 2026-12-07
+
+- Mail subject with placeholders: `mail_subject` (base or profile, web page
+  section *Mail*), e.g. `"[{site}] {title} {date}: {errors} host(s) with
+  errors"`. Placeholders: `{site}`, `{profile}`, `{title}`, `{date}`,
+  `{hosts}`, `{services}`, `{errors}`, `{formats}`, `{version}`,
+  `{edition}`, `{started_by}`; an unknown one is an error when saving.
+  Empty keeps the previous subject.
+- `max_attachment_mb` defaults to 15 instead of 10. This is above Postfix's
+  default `message_size_limit` (about 10 MB): raise that limit, or a mail
+  that is too large for the MTA is sent again without attachments.
+
 ## [0.2.0] - 2026-11-28
 
 - CSV export: `formats = ["pdf", "csv"]` writes the effective parameters

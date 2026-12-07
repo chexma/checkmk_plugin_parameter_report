@@ -48,6 +48,7 @@ SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "classification",
         ),
     ),
+    ("Mail", ("mail_subject",)),
     (
         "Advanced settings",
         ("collect_mode", "workers", "chunk_size", "retention_days"),

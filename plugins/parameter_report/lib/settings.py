@@ -43,6 +43,22 @@ MAX_ADDRESS = 254
 COVER_LINES = ("cover_title", "cover_company", "cover_customer", "cover_author", "classification")
 MAX_COVER_LINE = 200
 MAX_COVER_NOTE = 2000
+# Placeholders of mail_subject; {name} without blanks, other braces stay text
+SUBJECT_FIELDS = (
+    "site",
+    "profile",
+    "title",
+    "date",
+    "hosts",
+    "services",
+    "errors",
+    "formats",
+    "version",
+    "edition",
+    "started_by",
+)
+PLACEHOLDER = re.compile(r"\{([^{}\s]*)\}")
+MAX_SUBJECT = 200
 
 
 class SettingsError(ValueError):
@@ -105,6 +121,7 @@ class Settings:
     cover_note: str = ""
     classification: str = ""  # also in the footer of every page
     profile: str = ""  # profile of a run (run file, metadata)
+    mail_subject: str = ""  # with {placeholders}; empty: title and profile
 
     @property
     def page(self) -> tuple[float, float]:
@@ -250,6 +267,14 @@ def validate(s: Settings) -> None:
             raise SettingsError(f"{name}: one line of at most {MAX_COVER_LINE} characters expected")
     if len(s.cover_note) > MAX_COVER_NOTE:
         raise SettingsError(f"cover_note: at most {MAX_COVER_NOTE} characters allowed")
+    if len(s.mail_subject) > MAX_SUBJECT or any(ord(c) < 32 for c in s.mail_subject):
+        raise SettingsError(f"mail_subject: one line of at most {MAX_SUBJECT} characters expected")
+    for name in PLACEHOLDER.findall(s.mail_subject):
+        if name not in SUBJECT_FIELDS:
+            raise SettingsError(
+                f"mail_subject: unknown placeholder {{{name}}}, allowed: "
+                + ", ".join("{" + n + "}" for n in SUBJECT_FIELDS)
+            )
     for address in s.mail_to:
         check_address(address, "mail_to")
     if s.profile and not PROFILE_NAME.fullmatch(s.profile):

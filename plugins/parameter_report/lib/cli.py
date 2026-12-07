@@ -14,7 +14,7 @@ import sys
 import time
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -308,7 +308,9 @@ def _build(
                 "error": f"mail settings: {exc}",
             }
         else:
-            mail = mailer.send_report(files, summary, settings, mail_settings)
+            # the subject may name who started the run: the value the status file shows
+            mail_run = replace(settings, started_by=started_by)
+            mail = mailer.send_report(files, summary, mail_run, mail_settings)
         if mail["error"]:
             _err(f"Warning: mail not sent: {mail['error']}")
         runstate.write_metadata(output, {**metadata, "mail": mail})

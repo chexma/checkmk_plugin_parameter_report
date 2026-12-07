@@ -52,6 +52,44 @@ def test_default_subject_and_sender(pdf, sent, monkeypatch):
     assert sender == "site@host.example"
 
 
+def test_subject_template_with_every_placeholder(pdf, sent, tmp_path):
+    csv = tmp_path / "parameter_report_x.csv"
+    csv.write_text("site\n")
+    settings = Settings(
+        mail_to=("a@b.de",),
+        profile="kunde_a",
+        started_by="cmkadmin",
+        mail_subject="[{site}] {title} {profile} {date}: {hosts}/{services}/{errors} "
+        "{formats} {version} {edition} {started_by}",
+    )
+    mailer.send_report([csv, pdf], SUMMARY, settings, MailSettings())
+    assert sent[0][0]["Subject"] == (
+        "[cmk] Check Parameter Report kunde_a 2026-10-10 06:00: 3/40/1 "
+        "CSV, PDF 2.5.0p15 ultimate cmkadmin"
+    )
+
+
+def test_subject_template_language_date_and_literal_braces(pdf, sent):
+    settings = Settings(
+        mail_to=("a@b.de",),
+        cover_title="Review",
+        date_format="DD.MM.YYYY",
+        mail_subject="{title} vom {date} {profile}{ x }",
+    )
+    mailer.send_report([pdf], SUMMARY, settings, MailSettings())
+    assert sent[0][0]["Subject"] == "Review vom 10.10.2026 06:00 { x }"
+
+
+def test_subject_values_cannot_add_header_lines(pdf, sent):
+    settings = Settings(
+        mail_to=("a@b.de",), started_by="x\r\nBcc: evil@x.de", mail_subject="by {started_by}"
+    )
+    result = mailer.send_report([pdf], SUMMARY, settings, MailSettings())
+    assert result["sent"]
+    message = sent[0][0]
+    assert message["Subject"] == "by x Bcc: evil@x.de" and message["Bcc"] is None
+
+
 def test_over_the_limit_no_attachment(pdf, sent):
     pdf.write_bytes(b"%PDF" + b"x" * (2 * 1024 * 1024))
     result = mailer.send_report(

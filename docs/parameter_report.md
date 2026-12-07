@@ -72,9 +72,10 @@ Page `parameter_report_config.py`; the link *Back to reports* leads back.
   *Copy*, *Rename* and *Delete*; *New profile* creates a profile. A broken
   profile is shown as invalid in the table.
 - Below it the form of the selected entry (*Hosts to include*, *Report
-  content*, *Layout*, *Cover page*, *Schedule and mail*, for the base also
-  *Mail settings* and at the very bottom *Advanced settings*). *Advanced
-  settings* exist only for the base: they apply to the whole site. Profiles
+  content*, *Layout*, *Cover page*, *Mail* (subject), *Schedule and mail*,
+  for the base also *Mail settings* and at the very bottom *Advanced
+  settings*). *Advanced settings* exist only for the base: they apply to the
+  whole site. Profiles
   additionally have *Description* (one line, at most 200 characters). In a
   profile the placeholders show the inherited value from the base or the
   built-in default.
@@ -503,6 +504,8 @@ scheduler (Ultimate/Pro): the same periods, the same time calculation
 
 ```toml
 # in the base or a profile
+mail_subject = "[{site}] {title} {date}: {errors} host(s) with errors"
+
 [schedule]
 enabled = true
 period = "week"          # day | week | month_begin | month_end
@@ -513,7 +516,7 @@ recipients = ["it@customer-a.example", "boss@customer-a.example"]
 # only in the base
 [mail]
 sender = "checkmk@example.com"   # empty: Checkmk's default sender
-max_attachment_mb = 10           # 1..100, default 10
+max_attachment_mb = 15           # 1..100, default 15
 ```
 
 - **Periods:** `day` (daily; then only `day = 0` is allowed), `week` (`day`
@@ -561,19 +564,38 @@ MKP run `omd restart ui-job-scheduler` (or `omd restart`).
   Postfix) on the host is required.
 - One mail to all recipients. Subject `Check Parameter Report: <title>
   (<profile>)`; without a custom `cover_title` only `Check Parameter Report
-  (<profile>)`, without a profile without the brackets. The text names the
+  (<profile>)`, without a profile without the brackets. `mail_subject` (base
+  or profile, web page: section *Mail*) replaces it with your own text and
+  these placeholders:
+
+  | Placeholder | Value |
+  |---|---|
+  | `{site}` | site name |
+  | `{profile}` | profile of the run, empty for the base |
+  | `{title}` | `cover_title`, or "Check Parameter Report" |
+  | `{date}` | creation time in `date_format` |
+  | `{hosts}`, `{services}`, `{errors}` | number of hosts, services, hosts with errors |
+  | `{formats}` | written files, e.g. `CSV, PDF` |
+  | `{version}`, `{edition}` | Checkmk version and edition |
+  | `{started_by}` | user of the web page, `scheduler`, or the user of a command line run |
+
+  One line, at most 200 characters; an unknown `{name}` is an error when
+  saving, braces with blanks inside (`{ x }`) stay text. Control characters
+  in the values become blanks, repeated blanks one (an empty `{profile}`
+  leaves no gap). The test mail keeps its fixed subject. The text names the
   site, the time, the number of hosts and services, the hosts with errors
   and the file names; the PDF is attached as it is, the CSV as ZIP
   (`<name>.csv.zip`, about 1/25 of the size).
 - Invalid `[mail]` settings do not stop the report: the mail is not sent and
   the result reads `mail settings: …`.
-- The limit `max_attachment_mb` (default 10 MB) applies to the fully encoded
+- The limit `max_attachment_mb` (default 15 MB) applies to the fully encoded
   mail: base64 makes the attachments one third larger, plus 64 kB for headers
   and text. With PDF and CSV the sum counts: either both are attached or
   none. If the mail is larger than the limit, it is sent without
   attachments, with a note on where the report is stored on the server. The
-  default is just below Postfix's default `message_size_limit` (10,240,000
-  bytes); for a higher limit raise `message_size_limit` first. If the MTA
+  default is above Postfix's default `message_size_limit` (10,240,000
+  bytes): raise it, e.g. `postconf -e message_size_limit=20480000`, or set
+  `max_attachment_mb = 9`. If the MTA
   rejects the mail with the attachment, it is retried once without it
   (result `attached: false`, note "could not be sent as an attachment");
   only if both attempts fail is it an error.

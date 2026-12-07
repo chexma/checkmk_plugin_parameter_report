@@ -48,7 +48,7 @@ class Schedule:
 @dataclass(frozen=True)
 class MailSettings:
     sender: str = ""
-    max_attachment_mb: int = 10
+    max_attachment_mb: int = 15
 
 
 def _int(value: object) -> bool:
