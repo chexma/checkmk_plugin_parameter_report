@@ -89,11 +89,20 @@ black plugins tests && isort plugins tests && flake8 plugins tests
 ```
 
 After a Checkmk update run the integration tests first (`pytest -m site`);
-changes to the internals show up in `collector.py`.
+changes to the internals show up in `collector.py` and `gui/`.
 
-The development environment (devcontainer with a Checkmk site) is based on
-[checkmk-plugin-template](https://github.com/chexma/checkmk-plugin-template)
-and is not part of this repository.
+The development environment is a devcontainer with a Checkmk site, based on
+[checkmk-plugin-template](https://github.com/chexma/checkmk-plugin-template):
+
+| Configuration | Checkmk | GUI on the host |
+|---|---|---|
+| `.devcontainer/devcontainer.json` | 2.5 (release target) | http://localhost:5001/cmk/ |
+| `.devcontainer/cmk-3.0/devcontainer.json` | 3.0 daily build (experimental) | http://localhost:5003/cmk/ |
+
+VS Code offers both on *Reopen in Container*. `.devcontainer/ci.sh` runs
+lint, tests and validation; GitHub Actions runs it for both versions, a
+failure on 3.0 does not fail the workflow. The MKP (`package`) targets
+Checkmk 2.5; the plugin does not run on 3.0 yet.
 
 ## License
 

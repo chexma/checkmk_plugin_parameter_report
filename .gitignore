@@ -1,8 +1,6 @@
-# Local development environment (devcontainer from checkmk-plugin-template),
-# kept on this machine only
-/.devcontainer/
+# Local Claude Code settings and notes, kept on this machine only
+# (.devcontainer/ and .github/ are tracked: CI runs them)
 /.claude/
-/.github/
 /.superpowers/
 CLAUDE.md
 CLAUDE.local.md

@@ -693,7 +693,9 @@ are considerably shorter.
 ## Development
 
 - Code: `plugins/parameter_report/lib/` (only `collector.py` uses Checkmk
-  internals)
+  internals; the web pages in `gui/` use `cmk.gui`)
+- Environment and CI: see *Development* in the README (devcontainers for
+  Checkmk 2.5 and 3.0)
 - Test hosts: `tests/fixtures/create_test_hosts.sh` (1,000 hosts in the
   folder `/spike`, test rules in
   `~/etc/check_mk/conf.d/parameter_report_test_rules.mk`)
