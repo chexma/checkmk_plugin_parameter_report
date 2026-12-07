@@ -131,8 +131,9 @@ def compose(
     settings: Settings,
     mail: MailSettings,
     send_failed: bool = False,
-) -> tuple[EmailMessage, bool]:
-    """The message and whether the files are attached (send_failed: retry without them).
+) -> tuple[EmailMessage, bool, int]:
+    """The message, whether the files are attached (send_failed: retry without them) and
+    their size in bytes as attached.
 
     All or none: the limit applies to the sum of the attached files (PDF, CSV as ZIP);
     base64 makes the mail about a third larger than that.
@@ -160,7 +161,7 @@ def compose(
     if attached:
         for content, maintype, subtype, filename in attachments:
             message.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)
-    return message, attached
+    return message, attached, size
 
 
 def send_test(
@@ -179,15 +180,27 @@ def send_test(
 def send_report(
     files: Sequence[Path], summary: ReportSummary, settings: Settings, mail: MailSettings
 ) -> dict:
+    """Send the report; the result (metadata "mail") says whether and why not attached.
+
+    reason: None (attached or not sent), "size_limit" (over max_attachment_mb) or
+    "rejected" (the mail server refused the mail with attachments; server_error).
+    """
     result: dict = {
         "to": list(settings.mail_to),
         "sent": False,
         "attached": False,
         "error": None,
+        "size_mb": None,
+        "limit_mb": mail.max_attachment_mb,
+        "reason": None,
+        "server_error": None,
     }
     recipients = list(settings.mail_to)
     try:
-        message, attached = compose(files, summary, settings, mail)
+        message, attached, size = compose(files, summary, settings, mail)
+        result["size_mb"] = round(size / 1024 / 1024, 1)
+        if not attached:
+            result["reason"] = "size_limit"
         try:
             _send(message, recipients, str(message["From"]))
         except TimeoutError:
@@ -196,7 +209,7 @@ def send_report(
             if not attached:
                 raise
             # often the mail is too large for the MTA: retry once without the attachment
-            message, _ = compose(files, summary, settings, mail, send_failed=True)
+            message, _, _ = compose(files, summary, settings, mail, send_failed=True)
             try:
                 _send(message, recipients, str(message["From"]))
             except Exception as second:
@@ -205,6 +218,8 @@ def send_report(
                     f"(retry without attachment failed too: {str(second) or type(second).__name__})"
                 ) from None
             attached = False
+            result["reason"] = "rejected"
+            result["server_error"] = str(first) or type(first).__name__
         result["attached"] = attached
     except Exception as exc:  # sendmail missing, exit code, unreadable file: the report stays
         result["error"] = str(exc) or type(exc).__name__

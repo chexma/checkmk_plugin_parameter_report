@@ -988,3 +988,59 @@ def test_send_test_mail_errors(root, monkeypatch):
     monkeypatch.setattr(mailer, "sendmail_available", lambda root: False)
     with pytest.raises(SettingsError, match="sendmail is missing"):
         gui_backend.send_test_mail(root, "k")
+
+
+@pytest.mark.parametrize(
+    "mail, status, text",
+    [
+        (None, "", ""),
+        ({}, "", ""),
+        (
+            {"to": ["a@b.de"], "sent": False, "attached": False, "error": "exit code 75"},
+            "mail failed",
+            "failed: exit code 75",
+        ),
+        (
+            {"to": ["a@b.de", "c@d.de"], "sent": True, "attached": True, "error": None},
+            "mailed",
+            "sent to a@b.de, c@d.de",
+        ),
+        (
+            {
+                "to": ["a@b.de"],
+                "sent": True,
+                "attached": False,
+                "error": None,
+                "size_mb": 12.0,
+                "limit_mb": 10,
+                "reason": "size_limit",
+            },
+            "mailed without attachment (size limit)",
+            "sent without attachment to a@b.de: 12.0 MB is over the limit of 10 MB",
+        ),
+        (
+            {
+                "to": ["a@b.de"],
+                "sent": True,
+                "attached": False,
+                "error": None,
+                "size_mb": 12.0,
+                "limit_mb": 30,
+                "reason": "rejected",
+                "server_error": "sendmail returned with exit code: 75",
+            },
+            "mailed without attachment (rejected by the mail server)",
+            "sent without attachment to a@b.de: the mail server did not accept the mail with "
+            "12.0 MB attached (sendmail returned with exit code: 75); base64 makes the mail "
+            "about 16.0 MB, raise the server's size limit (Postfix: message_size_limit)",
+        ),
+        (  # metadata of 0.3.0 and before: no reason recorded
+            {"to": ["a@b.de"], "sent": True, "attached": False, "error": None},
+            "mailed without attachment",
+            "sent without attachment to a@b.de",
+        ),
+    ],
+)
+def test_mail_status_and_text(mail, status, text):
+    assert gui_backend.mail_status(mail) == status
+    assert gui_backend.mail_text(mail) == text

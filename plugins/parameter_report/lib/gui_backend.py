@@ -729,6 +729,42 @@ class ReportInfo:
     files: tuple[tuple[str, int], ...] = ()  # (format, size) of every file, e.g. ("csv", 1234)
 
 
+def mail_status(mail: Mapping[str, object] | None) -> str:
+    """Short mail outcome for the result line; empty without a mail step."""
+    if not mail:
+        return ""
+    if mail.get("error"):
+        return "mail failed"
+    if mail.get("attached"):
+        return "mailed"
+    reason = {"size_limit": "size limit", "rejected": "rejected by the mail server"}
+    why = reason.get(str(mail.get("reason")))
+    return f"mailed without attachment ({why})" if why else "mailed without attachment"
+
+
+def mail_text(mail: Mapping[str, object] | None) -> str:
+    """Mail outcome for the details row, with the reason for a missing attachment."""
+    if not mail:
+        return ""
+    if mail.get("error"):
+        return f"failed: {mail['error']}"
+    recipients = mail.get("to")
+    to = ", ".join(str(a) for a in recipients) if isinstance(recipients, list) else ""
+    if mail.get("attached"):
+        return f"sent to {to}"
+    text = f"sent without attachment to {to}"
+    size, limit = mail.get("size_mb"), mail.get("limit_mb")
+    if mail.get("reason") == "size_limit":
+        return f"{text}: {size} MB is over the limit of {limit} MB"
+    if mail.get("reason") == "rejected" and isinstance(size, (int, float)):
+        return (
+            f"{text}: the mail server did not accept the mail with {size} MB attached "
+            f"({mail.get('server_error')}); base64 makes the mail about {size * 4 / 3:.1f} MB, "
+            "raise the server's size limit (Postfix: message_size_limit)"
+        )
+    return text
+
+
 def result_text(report: ReportInfo) -> str:
     if report.exit_code == 0:
         text = "OK"

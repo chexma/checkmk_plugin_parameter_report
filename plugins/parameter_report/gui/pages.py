@@ -218,28 +218,6 @@ def _result_text(report: backend.ReportInfo) -> str:
     return ", ".join(parts)
 
 
-def _mail_status(report: backend.ReportInfo) -> str:
-    """Short mail outcome for the result line; empty without a mail step."""
-    mail = report.mail
-    if not mail:
-        return ""
-    if mail.get("error"):
-        return "mail failed"
-    return "mailed" if mail.get("attached") else "mailed without attachment"
-
-
-def _mail_text(report: backend.ReportInfo) -> str:
-    mail = report.mail
-    if not mail:
-        return ""
-    if mail.get("error"):
-        return f"failed: {mail['error']}"
-    to = ", ".join(str(a) for a in mail.get("to") or [])  # type: ignore[attr-defined]
-    if mail.get("attached"):
-        return f"sent to {to}"
-    return f"sent without attachment (size limit) to {to}"
-
-
 def _values(values: Mapping[str, object], unit: str = "") -> str:
     parts = []
     for key, value in values.items():
@@ -264,7 +242,7 @@ def _details(report: backend.ReportInfo) -> None:
         ("Peak memory", _values(report.peaks, " MB")),
     ]
     if report.mail:
-        rows.append(("Mail", _mail_text(report)))
+        rows.append(("Mail", backend.mail_text(report.mail)))
     files = (f"{report.name}.{fmt} ({backend.format_size(size)})" for fmt, size in report.files)
     rows.append(("Files", ", ".join(files)))
     html.open_div(class_="pr_details")
@@ -318,7 +296,7 @@ def _report_row(index: int, report: backend.ReportInfo, latest: bool) -> None:
     html.open_div(class_="pr_cell", role="cell")
     state_result(backend.report_state(report), _result_text(report))
     facts = [backend.format_duration(report.duration), backend.format_size(report.size)]
-    if mail := _mail_status(report):
+    if mail := backend.mail_status(report.mail):
         facts.append(mail)
     html.div(plain(" \u00b7 ".join(facts)), class_="pr_sub pr_num")
     html.close_div()

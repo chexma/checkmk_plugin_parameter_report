@@ -410,7 +410,14 @@ def test_mail_to_in_run_file_sends_mail(site, tmp_path, sent):
     out = tmp_path / "r.pdf"
     assert _run(tmp_path, output=str(out), mail_to=["a@b.de"]) == 0
     assert sent == [["a@b.de"]]
-    assert _meta(out)["mail"] == {"to": ["a@b.de"], "sent": True, "attached": True, "error": None}
+    mail = _meta(out)["mail"]
+    assert {k: mail[k] for k in ("to", "sent", "attached", "error", "reason")} == {
+        "to": ["a@b.de"],
+        "sent": True,
+        "attached": True,
+        "error": None,
+        "reason": None,
+    }
 
 
 def test_mail_subject_names_who_started_the_run(site, tmp_path, monkeypatch):

@@ -627,14 +627,25 @@ MKP run `omd restart ui-job-scheduler` (or `omd restart`).
   10,240,000 bytes (`message_size_limit`): raise it, e.g.
   `postconf -e message_size_limit=25600000`, or set `max_attachment_mb = 7`.
   If the MTA rejects the mail with the attachment, it is retried once
-  without it (result `attached: false`, note "could not be sent as an
-  attachment"); only if both attempts fail is it an error.
+  without it (note "could not be sent as an attachment"); only if both
+  attempts fail is it an error.
 - Sendmail gets at most 300 seconds. The metadata of the report are written
   before sending (the report is visible even if sending hangs) and completed
   with the mail result afterwards.
 - The result is in the metadata (`mail`) and in the details on the report
   page. A mail error leaves the report in place and does not change the exit
-  code; the message goes to stderr or the log.
+  code; the message goes to stderr or the log. Without attachment the result
+  says why: "mailed without attachment (size limit)" (`reason:
+  "size_limit"`, the files are over `max_attachment_mb`) or "mailed without
+  attachment (rejected by the mail server)" (`reason: "rejected"`, the MTA
+  refused the mail with attachments; its message in `server_error`, usually
+  its size limit). The details show the size and limit.
+
+  ```json
+  "mail": {"to": ["it@example.com"], "sent": true, "attached": false, "error": null,
+           "size_mb": 12.0, "limit_mb": 30, "reason": "rejected",
+           "server_error": "sendmail returned with exit code: 75"}
+  ```
 
 ### Command line and Run now
 

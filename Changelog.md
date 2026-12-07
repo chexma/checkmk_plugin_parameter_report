@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1] - 2026-12-07
+
+- A mail sent without attachment now says why: the report page shows
+  "mailed without attachment (size limit)" or "(rejected by the mail
+  server)" with size, limit and the message of the mail server; before, a
+  rejection by the mail server was shown as size limit. The metadata
+  record `size_mb`, `limit_mb`, `reason` and `server_error`.
+
 ## [0.3.0] - 2026-12-07
 
 - Mail subject with placeholders: `mail_subject` (base or profile, web page

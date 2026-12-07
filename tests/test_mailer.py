@@ -31,7 +31,16 @@ def sent(monkeypatch):
 def test_compose_and_send(pdf, sent):
     settings = Settings(mail_to=("a@b.de", "c@d.de"), cover_title="Review", profile="kunde_a")
     result = mailer.send_report([pdf], SUMMARY, settings, MailSettings(sender="cmk@x.de"))
-    assert result == {"to": ["a@b.de", "c@d.de"], "sent": True, "attached": True, "error": None}
+    assert result == {
+        "to": ["a@b.de", "c@d.de"],
+        "sent": True,
+        "attached": True,
+        "error": None,
+        "size_mb": 0.0,
+        "limit_mb": 15,
+        "reason": None,
+        "server_error": None,
+    }
     message, to, sender = sent[0]
     assert to == ["a@b.de", "c@d.de"] and sender == "cmk@x.de"
     assert message["Subject"] == "Check Parameter Report: Review (kunde_a)"
@@ -139,6 +148,8 @@ def test_limit_applies_to_the_file_size_not_the_encoded_mail(pdf, sent):
         [pdf], SUMMARY, Settings(mail_to=("a@b.de",)), MailSettings(max_attachment_mb=1)
     )
     assert result["sent"] and not result["attached"]
+    assert (result["reason"], result["size_mb"], result["limit_mb"]) == ("size_limit", 1.0, 1)
+    assert result["server_error"] is None
     body = sent[-1][0].get_body(("plain",)).get_content()
     assert "(1.0 MB) is larger than the attachment limit of 1 MB" in body
 
@@ -153,7 +164,8 @@ def test_retry_without_attachment(pdf, monkeypatch):
 
     monkeypatch.setattr(mailer, "_send", flaky)
     result = mailer.send_report([pdf], SUMMARY, Settings(mail_to=("a@b.de",)), MailSettings())
-    assert result == {"to": ["a@b.de"], "sent": True, "attached": False, "error": None}
+    assert result["sent"] and not result["attached"] and result["error"] is None
+    assert result["reason"] == "rejected" and result["server_error"] == "message too large"
     assert list(calls[0].iter_attachments()) and not list(calls[1].iter_attachments())
     assert "could not be sent as an attachment" in calls[1].get_body(("plain",)).get_content()
 
