@@ -2,9 +2,17 @@
 
 ## [0.4.0] - 2026-12-07
 
-- Prepared for Checkmk 3.0: the same code runs on 2.5 and on the 3.0 daily
-  build (all tests pass on both). The MKP stays limited to 2.5
-  (`version.usable_until` 2.6.0) until it is tested against the final 3.0.
+- One package per Checkmk version: `parameter_report-<version>-cmk2.5.mkp`
+  (version `<version>+cmk2.5`, Checkmk 2.5.x) and, as a preview tested
+  against the 3.0 daily build, `parameter_report-<version>-cmk3.0.mkp`
+  (`<version>+cmk3.0`, Checkmk 3.0.x). Each contains only the version
+  adapters of its Checkmk version; Checkmk refuses to enable the other one.
+  After a Checkmk update to a new version, install the package for it.
+- Built from one source: version-specific code in `lib/collector_cmk25.py` /
+  `collector_cmk30.py` and `gui/compat_cmk25.py` / `compat_cmk30.py`;
+  `packaging/manifest.py` derives the manifest per version. A tag builds both
+  MKPs in GitHub Actions and creates one release; its text comes from this
+  changelog.
 - Collector: loads the configuration the way `cmk -D` does on each version
   (3.0 moved it to `cmk.plugins.checkmk.cli`, group accessors to
   `CoreObjectsConfig`).

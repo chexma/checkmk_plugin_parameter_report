@@ -2,23 +2,29 @@
 
 ## Requirements
 
-- Checkmk 2.5.x (tested with 2.5.0p15 Ultimate). The extension uses Checkmk
-  internals; from 2.6 on Checkmk disables the package until it has been
-  tested there and `version.usable_until` in the manifest has been raised.
+- Checkmk 2.5.x (tested with 2.5.0p15 Ultimate) or, as a preview, Checkmk
+  3.0. The extension uses Checkmk internals, therefore each release has one
+  package per Checkmk version; Checkmk refuses to enable the package of
+  another version.
 - No additional Python packages: reportlab and pypdf are part of Checkmk.
 - For mail: a working `sendmail` on the Checkmk server, as for Checkmk
   notifications (e.g. Postfix).
 
 ## Install the MKP
 
-Download `parameter_report-<version>.mkp` from the
-[releases](https://github.com/chexma/checkmk_plugin_parameter_report/releases).
+Download the package for your Checkmk version from the
+[releases](https://github.com/chexma/checkmk_plugin_parameter_report/releases):
+
+| Checkmk | File | Version in Checkmk |
+|---|---|---|
+| 2.5 | `parameter_report-<version>-cmk2.5.mkp` | `<version>+cmk2.5` |
+| 3.0 | `parameter_report-<version>-cmk3.0.mkp` | `<version>+cmk3.0` |
 
 On the command line, as the site user:
 
 ```bash
-mkp add parameter_report-<version>.mkp       # e.g. parameter_report-0.4.0.mkp
-mkp enable parameter_report <version>
+mkp add parameter_report-<version>-cmk2.5.mkp    # e.g. parameter_report-0.4.0-cmk2.5.mkp
+mkp enable parameter_report <version>+cmk2.5     # e.g. 0.4.0+cmk2.5
 omd reload apache                # loads the web pages
 omd restart ui-job-scheduler     # schedules: the scheduler loads plugins only at start
 ```
@@ -26,6 +32,13 @@ omd restart ui-job-scheduler     # schedules: the scheduler loads plugins only a
 Or in the GUI under *Setup › Maintenance › Extension packages*; Checkmk then
 reloads the GUI itself. For schedules `omd restart ui-job-scheduler` is
 still needed.
+
+## Updating Checkmk to a new version (e.g. 2.5 to 3.0)
+
+The update disables the package of the old version (it is not usable there);
+Checkmk itself keeps working, only the report pages and schedules are gone.
+Afterwards install and enable the package for the new version as above. The
+configuration (`~/etc/parameter_report*`) and the reports stay in place.
 
 ## What the package contains
 

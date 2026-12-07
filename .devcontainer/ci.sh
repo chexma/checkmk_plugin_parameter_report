@@ -13,7 +13,7 @@ set -u
 
 # Only directories that exist: a repo may have no tests/ (yet)
 src=()
-for dir in plugins tests; do
+for dir in plugins tests packaging; do
     if [[ -d "$dir" ]]; then src+=("$dir"); fi
 done
 

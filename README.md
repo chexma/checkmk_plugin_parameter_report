@@ -44,17 +44,19 @@ filter them in a spreadsheet or process them with scripts.
   rendered in parallel. A run for 1,000 hosts takes about 30 seconds (in an
   emulated devcontainer) instead of about 40 minutes with `cmk -D` per host.
 
-Tested with Checkmk 2.5.0p15 Ultimate. Needs only packages of the site's
-Python (reportlab, pypdf).
+Tested with Checkmk 2.5.0p15 Ultimate; a preview package for Checkmk 3.0
+is tested against its daily build. Needs only packages of the site's Python
+(reportlab, pypdf).
 
 ## Important notes
 
 - **Checkmk internals:** the project imports internal Checkmk modules that
   are not official APIs and can change with any Checkmk release. It
   therefore has to be adapted and tested before every Checkmk major release,
-  and the version of the extension must match your Checkmk version. The
-  package is limited to Checkmk 2.5.x; Checkmk disables it on newer
-  versions until a matching release is installed.
+  and the package must match your Checkmk version: every release has one
+  MKP per Checkmk version (`…-cmk2.5.mkp`, `…-cmk3.0.mkp`), and Checkmk
+  refuses to enable the package of another version. After a Checkmk update
+  to a new version, install the package for it.
 - **Single sites only:** distributed monitoring is currently not supported.
   A report contains only the hosts of the site it runs on, not the hosts of
   remote sites.
@@ -101,12 +103,32 @@ The development environment is a devcontainer with a Checkmk site, based on
 
 VS Code offers both on *Reopen in Container*. `.devcontainer/ci.sh` runs
 lint, tests and validation; GitHub Actions runs it for both versions, a
-failure on 3.0 does not fail the workflow. The code runs on both versions;
-the MKP (`package`) stays limited to 2.5 until it is tested against the
-final 3.0. Version differences are confined to `lib/collector.py` (loading
-the configuration) and `gui/compat.py` (moved GUI helpers);
+failure on 3.0 does not fail the workflow.
+
+One source, one MKP per Checkmk version. Code that differs between versions
+lives in version adapters, `lib/collector_cmk25.py` / `collector_cmk30.py`
+(loading the configuration) and `gui/compat_cmk25.py` / `compat_cmk30.py`
+(GUI helpers); `collector.py` and `gui/compat.py` load the one of the
+running version. `packaging/manifest.py` derives each version's manifest
+from `package`: version `<version>+cmk<line>` (Checkmk sorts both the same),
+its compatibility range, and only its adapters.
 `tests/test_checkmk_imports.py` fails when a Checkmk version lacks a module
 or function the plugin uses.
+
+Building and releasing:
+
+```bash
+.devcontainer/build.sh        # MKP for the Checkmk version of this devcontainer,
+                              # e.g. parameter_report-0.4.0-cmk2.5.mkp
+git tag v0.4.0 && git push origin v0.4.0   # CI builds both MKPs, one release
+```
+
+The tag must match `version` in `package`, and `Changelog.md` needs a section
+for it: the release text is taken from there. The 3.0 MKP is marked as a
+preview while `.devcontainer/cmk-3.0/devcontainer.json` pins a daily or beta
+build. On an Apple Silicon Mac the 3.0 MKP cannot be built locally (GNU tar
+1.35 of the 3.0 image fails under emulation); take it from the workflow
+artifact `mkp-cmk3.0`.
 
 ## License
 

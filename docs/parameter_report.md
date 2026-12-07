@@ -703,9 +703,12 @@ are considerably shorter.
 
 ## Development
 
-- Code: `plugins/parameter_report/lib/` (only `collector.py` uses Checkmk
-  internals; the web pages in `gui/` use `cmk.gui`, moved names via
-  `gui/compat.py`; their JavaScript is `gui/parameter_report.js`)
+- Code: `plugins/parameter_report/lib/` (only `collector.py` and its version
+  adapters `collector_cmk25.py` / `collector_cmk30.py` use Checkmk internals;
+  the web pages in `gui/` use `cmk.gui`, version differences in
+  `gui/compat_cmk25.py` / `compat_cmk30.py`; their JavaScript is
+  `gui/parameter_report.js`). Each MKP contains only the adapters of its
+  Checkmk version (`packaging/manifest.py`).
 - Environment and CI: see *Development* in the README (devcontainers for
   Checkmk 2.5 and 3.0)
 - Test hosts: `tests/fixtures/create_test_hosts.sh` (1,000 hosts in the

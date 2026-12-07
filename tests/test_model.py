@@ -1,4 +1,5 @@
 import pytest
+from cmk_addons.plugins.parameter_report.lib import model
 from cmk_addons.plugins.parameter_report.lib.model import (
     ALWAYS,
     HostReport,
@@ -293,3 +294,18 @@ def test_setup_folder(path, folder):
 
 def test_host_report_folder_defaults_to_empty():
     assert HostReport("h").folder == ""
+
+
+@pytest.mark.parametrize(
+    "version, line",
+    [("2.5.0p15", "2.5"), ("2.5.0p23", "2.5"), ("3.0.0-2026.12.07", "3.0"), ("3.0.0b1", "3.0")],
+)
+def test_checkmk_line(version, line):
+    assert model.checkmk_line(version) == line
+
+
+def test_adapter_suffix():
+    assert model.adapter_suffix("2.5.0p15") == "cmk25"
+    assert model.adapter_suffix("3.0.0-2026.12.07") == "cmk30"
+    with pytest.raises(RuntimeError, match="Checkmk 2.4 is not supported"):
+        model.adapter_suffix("2.4.0p1")

@@ -1,12 +1,19 @@
 # Lint, test and validate in the same image as the devcontainer, once per
-# Checkmk version (one devcontainer.json each); on a tag v<version> the
-# Checkmk 2.5 job also builds the MKP and attaches it to a GitHub release.
+# Checkmk version (one devcontainer.json each), and build the MKP of that
+# version: same code, version "<version>+cmk<line>", its own compatibility
+# range and only its version adapters (packaging/manifest.py). Every run keeps
+# the MKPs as workflow artifacts (mkp-cmk2.5, mkp-cmk3.0).
 #
 # Checkmk 3.0 (daily build, pinned in .devcontainer/cmk-3.0/devcontainer.json)
 # is experimental: its job may fail without failing the workflow.
 #
-# Release: bump 'version' in ./package, commit, then
+# Release: bump 'version' in ./package, add its section to Changelog.md,
+# commit, then
 #   git tag v<version> && git push origin v<version>
+# The release job creates one GitHub release with both MKPs; the text comes
+# from Changelog.md (packaging/release_notes.py). While VARIANT of 3.0 is a
+# daily or beta build, its MKP is marked as preview; without a 3.0 MKP (job
+# failed) the release has the 2.5 MKP only.
 name: CI
 
 on:
@@ -33,14 +40,10 @@ jobs:
           - cmk: "2.5"
             devcontainer: .devcontainer/devcontainer.json
             experimental: false
-            release: true
           - cmk: "3.0"
             devcontainer: .devcontainer/cmk-3.0/devcontainer.json
             experimental: true
-            release: false
     continue-on-error: ${{ matrix.experimental }}
-    permissions:
-      contents: write # create the release on tags
     steps:
       - uses: actions/checkout@v4
 
@@ -58,16 +61,7 @@ jobs:
             --build-arg VARIANT=${{ steps.cmk.outputs.variant }} \
             -t plugin-dev .devcontainer
 
-      - name: Check tag matches package version
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.release
-        run: |
-          version=$(python3 -c "import ast; print(ast.literal_eval(open('package').read())['version'])")
-          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match version $version in ./package"
-            exit 1
-          fi
-
-      - name: Lint, test, validate${{ startsWith(github.ref, 'refs/tags/v') && matrix.release && ', build MKP' || '' }}
+      - name: Lint, test, validate, build MKP
         run: |
           mkdir -p plugins lib bin agents plugins_legacy nagios_plugins temp tests
           # The site user in the container must be able to write test/build output.
@@ -83,14 +77,56 @@ jobs:
             -v "$PWD/bin:$S/local/bin" \
             -v "$PWD/agents:$S/local/share/check_mk/agents" \
             -v "$PWD/nagios_plugins:$S/local/lib/nagios/plugins" \
-            plugin-dev -c "
-              bash .devcontainer/ci.sh ${{ startsWith(github.ref, 'refs/tags/v') && matrix.release && '--build' || '' }}"
+            plugin-dev -c "bash .devcontainer/ci.sh --build"
+          # The site's umask makes the .mkp readable for the site user only
+          sudo chmod a+r ./*.mkp
+
+      - name: Keep the MKP
+        uses: actions/upload-artifact@v4
+        with:
+          name: mkp-cmk${{ matrix.cmk }}
+          path: "*-cmk${{ matrix.cmk }}.mkp"
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches package version
+        id: version
+        run: |
+          version=$(python3 -c "import ast; print(ast.literal_eval(open('package').read())['version'])")
+          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in ./package"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Collect the MKPs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mkp-*
+          merge-multiple: true
+          path: dist
 
       - name: Create release
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The site's umask makes the .mkp readable for the site user only
-          sudo chmod a+r ./*.mkp
-          gh release create "$GITHUB_REF_NAME" ./*.mkp --title "$GITHUB_REF_NAME" --generate-notes
+          # 3.0 is a preview while its VARIANT is a daily (3.0.0-YYYY.MM.DD) or beta build
+          variant=$(sed -nE 's/^[[:space:]]*"VARIANT":[[:space:]]*"([^"]+)".*/\1/p' .devcontainer/cmk-3.0/devcontainer.json | head -1)
+          preview=()
+          if [[ "$variant" =~ -[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ || "$variant" =~ b[0-9]+$ ]]; then
+            preview=("3.0=$variant")
+          fi
+          python3 packaging/release_notes.py "${{ steps.version.outputs.version }}" \
+            Changelog.md dist notes.md "${preview[@]}"
+          gh release create "$GITHUB_REF_NAME" dist/*.mkp \
+            --title "Check Parameter Report ${{ steps.version.outputs.version }}" \
+            --notes-file notes.md

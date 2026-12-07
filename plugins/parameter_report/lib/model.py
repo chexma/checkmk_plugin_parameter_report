@@ -11,6 +11,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 
 
 class Origin(StrEnum):
@@ -314,3 +315,36 @@ def host_matches(
     if any(tags.get(group) != tag for group, tag in host_tags):
         return False
     return all(labels.get(key) == value for key, value in host_labels)
+
+
+# Checkmk versions with an adapter (lib/collector_<suffix>.py, gui/compat_<suffix>.py);
+# each MKP ships only the adapter of its version (packaging/manifest.py)
+ADAPTERS = {"2.5": "cmk25", "3.0": "cmk30"}
+
+
+def checkmk_line(version: str) -> str:
+    """'2.5' for 2.5.0p15, '3.0' for 3.0.0-2026.12.07 or 3.0.0b1."""
+    major, minor = version.split(".")[:2]
+    return f"{int(major)}.{int(minor)}"
+
+
+def adapter_suffix(version: str) -> str:
+    line = checkmk_line(version)
+    if line not in ADAPTERS:
+        raise RuntimeError(f"Checkmk {line} is not supported (supported: {', '.join(ADAPTERS)})")
+    return ADAPTERS[line]
+
+
+@dataclass(frozen=True)
+class LoadedConfig:
+    """What a collector adapter (collector_cmk*.py) hands to the collector.
+
+    The fields are Checkmk objects whose types differ between versions.
+    """
+
+    plugins: Any  # .check_plugins
+    cache: Any  # ConfigCache
+    loaded_config: Any
+    hosts_config: Any  # .hosts, .clusters
+    host_tags: Any  # .tags(host)
+    groups: Any  # .hostgroups(host), .contactgroups(host), .servicegroups_of_service(...)
